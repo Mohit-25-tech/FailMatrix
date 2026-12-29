@@ -7,6 +7,45 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_prefers_evidence_from_the_matching_runner_step():
+    log = (
+        "##[group]Run pytest\n"
+        "##[endgroup]\n"
+        "FAILED tests/test_cli.py::test_arg - AssertionError: bad\n"
+        "##[group]Run Build\n"
+        "##[endgroup]\n"
+        "fatal error: compiler failed\n"
+    )
+
+    result = classify_log(log, "downloaded", "Build")
+
+    assert result.category == "build"
+    assert result.message == "fatal error: compiler failed"
+    assert result.failed_step == "Build"
+    assert result.primary_test_id is None
+    assert (
+        result.fingerprint
+        == classify_log("fatal error: compiler failed", "downloaded").fingerprint
+    )
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "",
+        "##[group]Run pytest\n##[endgroup]\n",
+        "::group::Run Build\n::endgroup::\n",
+        "##[group]Run pytest\n##[group]Run Build\n##[endgroup]\n##[endgroup]\n",
+    ],
+)
+def test_unverified_step_boundaries_do_not_label_evidence(prefix):
+    log = "FAILED tests/test_cli.py::test_arg - AssertionError: bad\n"
+    result = classify_log(prefix + log, "downloaded", "Build")
+    assert result.message == "AssertionError: bad"
+    assert result.failed_step is None
+    assert result.fingerprint == classify_log(log, "downloaded").fingerprint
+
+
 def test_extracts_test_context_and_python_trace():
     log = (FIXTURES / "pytest_failure.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded")

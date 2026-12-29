@@ -83,7 +83,12 @@ def _classify_job(job: Job) -> Classification:
         ),
         None,
     )
-    return classify_log(job.log, job.log_status, step)
+    return classify_log(
+        job.log,
+        job.log_status,
+        step,
+        failed_step_only=job.log_scope == "failed_step",
+    )
 
 
 def _supported(classification: Classification) -> bool:

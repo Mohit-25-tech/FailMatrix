@@ -31,7 +31,7 @@ def test_timed_pytest_summary_binds_dotted_section_and_normalizes_venv():
     assert first.primary_test_id == node
     assert first.exception_type == "AttributeError"
     assert first.stack_trace[-1].endswith("in go")
-    assert first.failed_step == "Run tests"
+    assert first.failed_step is None
     assert first.fingerprint == other.fingerprint != distinct.fingerprint
 
 
@@ -154,7 +154,8 @@ def test_large_job_uses_one_failed_step_without_reading_oversized_body(monkeypat
         result = GitHubClient(http).collect(TARGET)
     job = result.runs[0].attempts[0].jobs[0]
     assert job.log_scope == "failed_step"
-    grouping, _ = group_failures(result)
+    grouping, classifications = group_failures(result)
+    assert classifications[(10, 1, 100)].failed_step == "Tests"
     assert grouping.revision is None and grouping.unique_failure_count == 1
 
 

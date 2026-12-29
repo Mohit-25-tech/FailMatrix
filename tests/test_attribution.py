@@ -200,6 +200,27 @@ def test_matching_failure_preserves_fingerprint_and_excerpt():
     assert ref.excerpt == "AssertionError: expected cart"
 
 
+def test_baseline_reasons_match_the_comparison_outcome():
+    matching, _ = exercise(jobs=[metadata(200, "failure")], logs={200: LOG})
+    assert matching.verdict == "observed pre-existing failure"
+    assert "Baseline failure fingerprint differs." not in matching.reasons
+    assert (
+        "A comparable base job reproduced the exact failure before the PR job."
+        in matching.reasons
+    )
+
+    differing, _ = exercise(jobs=[metadata(200, "failure")], logs={200: LOG + " twice"})
+    assert differing.verdict == "inconclusive"
+    assert differing.baselines[0].relation == "different_failure"
+    assert "Baseline failure fingerprint differs." in differing.reasons
+
+    unavailable, _ = exercise(jobs=[metadata(200, "failure")], logs={200: 403})
+    assert unavailable.verdict == "inconclusive"
+    assert unavailable.baselines[0].relation == "insufficient_baseline_log"
+    assert "Baseline failure fingerprint differs." not in unavailable.reasons
+    assert unavailable.reasons
+
+
 @pytest.mark.parametrize(
     ("kwargs", "relation"),
     [

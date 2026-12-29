@@ -183,7 +183,11 @@ def _test_matches(node: str, label: str) -> bool:
 
 
 def classify_log(
-    log: str | None, log_status: str, failed_step: str | None = None
+    log: str | None,
+    log_status: str,
+    failed_step: str | None = None,
+    *,
+    failed_step_only: bool = False,
 ) -> Classification:
     """Classify the strongest observed failure and retain evidence provenance."""
     if log_status not in _SUPPORTED or not log:
@@ -196,20 +200,41 @@ def classify_log(
 
     finding = None
     test_ids: list[str] = []
-    step = failed_step
+    step = None
+    group_depth = 0
+    step_ids: list[str] = []
+    confirmed_ids: list[str] = []
+    finding_ids: list[str] = []
+    finding_aliases: list[str] = []
+
+    def matches_failed_step(label: str | None) -> bool:
+        if failed_step is None or label is None:
+            return False
+        return label.casefold().removeprefix("run ") == (
+            failed_step.casefold().removeprefix("run ")
+        )
+
     test_id = None
     trace: list[str] = []
     source_assertion = None
     cleanup = False
     attach_frames = False
-    confirmed_ids: list[str] = []
     for raw in lines:
         content = _TIMESTAMP.sub("", _ANSI.sub("", raw))
         line = content.strip()
+        if line in {"##[endgroup]", "::endgroup::"}:
+            group_depth = max(0, group_depth - 1)
+            continue
         if line.startswith(("##[group]", "::group::")):
-            label = re.split(r"##\[group\]|::group::", line, maxsplit=1)[1].strip()
-            if label.lower().startswith(("run ", "post ")):
+            runner_header = group_depth == 0 and line.startswith("##[group]")
+            group_depth += 1
+            label = line.removeprefix("##[group]").strip()
+            if runner_header and label.lower().startswith(("run ", "post ")):
+                # The runner closes its command preamble before step output.
+                # Keep the label until the next runner step header.
                 step = label
+                step_ids = []
+                confirmed_ids = []
                 test_id = None
                 trace = []
                 source_assertion = None
@@ -246,6 +271,8 @@ def classify_log(
                 test_id = next(group for group in test.groups() if group)
             if test_id not in test_ids:
                 test_ids.append(test_id)
+            if test_id not in step_ids:
+                step_ids.append(test_id)
             trace = []
         if line.startswith("Traceback (most recent call last):"):
             trace = [line]
@@ -312,8 +339,16 @@ def classify_log(
             else (),
             strength,
         )
-        if finding is None or candidate.strength > finding.strength:
+        if finding is None or (
+            not failed_step_only and matches_failed_step(candidate.step),
+            candidate.strength,
+        ) > (
+            not failed_step_only and matches_failed_step(finding.step),
+            finding.strength,
+        ):
             finding = candidate
+            finding_ids = step_ids
+            finding_aliases = confirmed_ids
             attach_frames = bool(
                 exception or (test_id and message.startswith("assert "))
             )
@@ -327,15 +362,15 @@ def classify_log(
             log_status, test_ids=tuple(test_ids), failed_step=failed_step
         )
     primary_test = finding.test_id
-    if primary_test is None and finding.category == "test" and len(test_ids) == 1:
-        primary_test = test_ids[0]
+    if primary_test is None and finding.category == "test" and len(finding_ids) == 1:
+        primary_test = finding_ids[0]
     if primary_test:
-        possible = [name for name in test_ids if _test_matches(name, primary_test)]
+        possible = [name for name in finding_ids if _test_matches(name, primary_test)]
         if len(possible) == 1:
             primary_test = possible[0]
         aliases = [
             name
-            for name in confirmed_ids
+            for name in finding_aliases
             if name == primary_test or name.endswith("/" + primary_test)
         ]
         if len(aliases) == 1:
@@ -343,6 +378,13 @@ def classify_log(
             primary_test = aliases[0]
         if primary_test not in test_ids:
             test_ids.insert(0, primary_test)
+    evidence_step = finding.step
+    if failed_step is not None:
+        evidence_step = (
+            failed_step
+            if failed_step_only or matches_failed_step(finding.step)
+            else None
+        )
     return Classification(
         log_status,
         finding.category,
@@ -350,7 +392,7 @@ def classify_log(
         tuple(test_ids),
         finding.exception,
         finding.trace,
-        failed_step or finding.step,
+        evidence_step,
         _fingerprint(finding, primary_test),
         primary_test,
     )

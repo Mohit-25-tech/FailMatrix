@@ -240,7 +240,10 @@ def attribute_failures(
             return [], str(error)
 
     @cache
-    def fingerprint(job_id: int) -> tuple[str | None, str | None, str]:
+    def fingerprint(job_id: int) -> tuple[str | None, str | None, str | None]:
+        # The third value is a retrieval failure only. Whether a retrieved
+        # fingerprint matches is decided by the caller, which owns the
+        # comparison reason (#58).
         nonlocal remaining
         if remaining <= 0:
             return None, None, "Baseline log byte budget exhausted."
@@ -270,7 +273,7 @@ def attribute_failures(
                 f"Baseline log evidence is insufficient ({result.evidence_status}).",
             )
         excerpt = result.message[:600] if result.message else None
-        return result.fingerprint, excerpt, "Baseline failure fingerprint differs."
+        return result.fingerprint, excerpt, None
 
     def reference(
         run: Run,
@@ -460,17 +463,17 @@ def attribute_failures(
                         passed = True
                         continue
                     if other.metadata.get("conclusion") in {"failure", "timed_out"}:
-                        seen, excerpt, reason = fingerprint(other.metadata["id"])
-                        if seen == group.fingerprint:
+                        seen, excerpt, error = fingerprint(other.metadata["id"])
+                        if seen is not None and seen == group.fingerprint:
                             matches = True
                             relation = "matching_baseline_failure"
+                        elif seen:
+                            relation = "different_failure"
+                            reasons.add("Baseline failure fingerprint differs.")
                         else:
-                            relation = (
-                                "different_failure"
-                                if seen
-                                else "insufficient_baseline_log"
-                            )
-                            reasons.add(reason)
+                            relation = "insufficient_baseline_log"
+                            if error:
+                                reasons.add(error)
                         refs.append(
                             reference(
                                 baseline,
