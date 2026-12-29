@@ -270,7 +270,7 @@ def attribute_failures(
                 f"Baseline log evidence is insufficient ({result.evidence_status}).",
             )
         excerpt = result.message[:600] if result.message else None
-        return result.fingerprint, excerpt, "Baseline failure fingerprint differs."
+        return result.fingerprint, excerpt, "Baseline failure fingerprint matches."
 
     def reference(
         run: Run,
@@ -464,6 +464,7 @@ def attribute_failures(
                         if seen == group.fingerprint:
                             matches = True
                             relation = "matching_baseline_failure"
+                            reasons.add(reason)
                         else:
                             relation = (
                                 "different_failure"
