@@ -66,6 +66,13 @@ def ingest(
             "--format", help="Report format: terminal (default), markdown, or json."
         ),
     ] = None,
+    compact_json: Annotated[
+        bool,
+        typer.Option(
+            "--compact-json",
+            help="Omit embedded job log bodies from JSON output.",
+        ),
+    ] = False,
 ) -> None:
     """Collect workflow metadata and failed job logs without changing GitHub."""
     if report_format is None:
@@ -86,6 +93,11 @@ def ingest(
         with httpx.Client(timeout=10) as http:
             github = GitHubClient(http, token)
             evidence = github.collect(target)
+            if compact_json and report_format == "json":
+                for run in evidence.runs:
+                    for attempt in run.attempts:
+                        for job in attempt.jobs:
+                            job.log = None
             grouping, classifications = group_failures(evidence)
             attribution = attribute_failures(evidence, grouping, github)
     except GitHubError as error:
