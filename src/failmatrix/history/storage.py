@@ -510,16 +510,15 @@ class SQLiteStore:
     def prune(self, before: int, *, dry_run: bool) -> dict[str, int]:
         # Keep undated observations and avoid deleting a parent with retained jobs.
         jobs = "started_at < ?"
-        attempts = (
-            "started_at < ? AND NOT EXISTS "
-            "(SELECT 1 FROM jobs WHERE attempt_id=attempts.id "
+        retained_attempt = (
+            "attempts.started_at IS NULL OR attempts.started_at >= ? "
+            "OR EXISTS (SELECT 1 FROM jobs WHERE attempt_id=attempts.id "
             "AND (started_at IS NULL OR started_at >= ?))"
         )
+        attempts = f"NOT ({retained_attempt})"
         runs = (
             "created_at < ? AND NOT EXISTS (SELECT 1 FROM attempts "
-            "WHERE run_id=runs.id AND (started_at IS NULL OR started_at >= ? "
-            "OR EXISTS (SELECT 1 FROM jobs WHERE attempt_id=attempts.id "
-            "AND (started_at IS NULL OR started_at >= ?))))"
+            f"WHERE run_id=runs.id AND ({retained_attempt}))"
         )
         outcomes = {}
         with self._connection(write=not dry_run) as db:
@@ -535,12 +534,25 @@ class SQLiteStore:
                 )
                 if not dry_run:
                     db.execute(f"DELETE FROM {table} WHERE {condition}", params)
-            if not dry_run and db.execute("PRAGMA user_version").fetchone()[0] >= 3:
-                db.execute(
-                    """DELETE FROM pr_revisions WHERE observed_at < ? AND NOT EXISTS
-                    (SELECT 1 FROM pr_attempts WHERE revision_id=pr_revisions.id)""",
-                    (before,),
-                )
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
+                if dry_run:
+                    # Model the cascade from attempts without modifying the database.
+                    outcomes["pr_revisions"] = db.execute(
+                        f"""SELECT count(*) FROM pr_revisions
+                        WHERE observed_at < ? AND NOT EXISTS (
+                            SELECT 1 FROM pr_attempts
+                            JOIN attempts ON attempts.id=pr_attempts.attempt_id
+                            WHERE revision_id=pr_revisions.id AND ({retained_attempt})
+                        )""",
+                        (before, before, before),
+                    ).fetchone()[0]
+                else:
+                    outcomes["pr_revisions"] = db.execute(
+                        """DELETE FROM pr_revisions WHERE observed_at < ?
+                        AND NOT EXISTS (SELECT 1 FROM pr_attempts
+                                        WHERE revision_id=pr_revisions.id)""",
+                        (before,),
+                    ).rowcount
         return outcomes
 
     def forget(self, repo: str) -> int:

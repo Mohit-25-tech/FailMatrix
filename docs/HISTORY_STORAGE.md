@@ -13,6 +13,10 @@ failmatrix history prune --before 2026-10-01 --confirm
 failmatrix history forget OWNER/REPO --confirm
 ```
 
+On schema 3 and later, both prune commands report a `pr_revisions` count.
+It includes revisions observed before the cutoff that have no remaining
+attempts, including those whose last attempt is removed by this prune.
+
 The default database is `failmatrix/history.sqlite3` under Windows
 `LOCALAPPDATA`, macOS Application Support, or Linux `XDG_DATA_HOME`
 (default `~/.local/share`). Put `--db PATH` before any history subcommand

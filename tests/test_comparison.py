@@ -572,3 +572,37 @@ def test_workflow_callee_cycle_and_external_reference():
     )
     with pytest.raises(ValueError, match="non-local"):
         workflow_chain("caller", files.__getitem__)
+
+
+def test_prune_counts_only_old_revisions_without_retained_attempts(tmp_path):
+    store = storage.SQLiteStore(tmp_path / "history.sqlite")
+    transport, _ = mock_github()
+    with httpx.Client(transport=transport) as client:
+        collect(GitHubClient(client), REPO, [1, 2], store, Redactor(), save=True)
+    cutoff = 1_800_000_000_000
+    with closing(sqlite3.connect(store.path)) as db, db:
+        db.execute("UPDATE pr_revisions SET observed_at=1")
+        db.execute("UPDATE attempts SET started_at=1")
+        db.execute("UPDATE jobs SET started_at=NULL WHERE github_id=202")
+    store.save(REPO, [], comparison=(revision(3, complete=False), []))
+    store.save(REPO, [], comparison=(revision(4, observed_at=cutoff), []))
+
+    preview = store.prune(cutoff, dry_run=True)
+    assert preview["pr_revisions"] == 2
+    assert store.prune(cutoff, dry_run=False) == preview
+    with closing(sqlite3.connect(store.path)) as db:
+        assert db.execute(
+            "SELECT number FROM pr_revisions ORDER BY number"
+        ).fetchall() == [(2,), (4,)]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_prune_before_revision_migration(tmp_path, monkeypatch, version):
+    store = storage.SQLiteStore(tmp_path / "history.sqlite")
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "_MIGRATIONS", storage._MIGRATIONS[:version])
+        store.initialize()
+    expected = {"jobs": 0, "attempts": 0, "runs": 0}
+    assert store.prune(1000, dry_run=True) == expected
+    assert store.prune(1000, dry_run=False) == expected
+    assert store.status() == version

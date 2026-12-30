@@ -191,6 +191,7 @@ def test_prune_preview_and_forget_preserve_undated_other_repository(tmp_path):
     other = Repository(124, "other/repo", "public")
     store.save(other, records(sample(started=None)))
     assert store.prune(1767398400000, dry_run=True) == {
+        "pr_revisions": 0,
         "jobs": 2,
         "attempts": 1,
         "runs": 1,
