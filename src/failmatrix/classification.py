@@ -29,7 +29,7 @@ _TEST = re.compile(
 )
 _FRAME = re.compile(r'^(?:\s+File ".+", line \d+|\s+at\s+\S.+)')
 _PYTHON_START = ("Traceback", 'File "')
-_PYTEST_FRAME = re.compile(r"^(\S+\.py):(\d+):(?:\s+in\s+(\S+)|\s*[\w.]*Error\b)")
+_PYTEST_FRAME = re.compile(r"^(\S+\.py):(\d+):(?:\s+in\s+(\S+)|\s*(\S.*))")
 _NOISE = re.compile(
     r"^(?:##\[warning\]|::warning\b|warn(?:ing)?(?:\b|:)|npm warn\b|"
     r"retrying\b|will retry\b|attempt \d+/\d+\b|post job cleanup\b|"
@@ -457,13 +457,25 @@ def classify_log(
             trace = [line]
             continue
         pytest_frame = _PYTEST_FRAME.match(line) if ".py:" in line else None
-        if (content and content[0].isspace() and _FRAME.match(content)) or pytest_frame:
+        frame = None
+        if pytest_frame:
+            filename, number, function, tail = pytest_frame.groups()
+            location = f'File "{filename}", line {number}'
+            if function:
+                frame = f"{location}, in {function}"
+            elif _EXCEPTION.match(tail):
+                # Pytest can repeat a preceding E line at the failure location.
+                if ":" not in tail or (
+                    finding and attach_frames and not trace and finding.message == tail
+                ):
+                    frame = location
+                else:
+                    # A standalone --tb=line diagnostic starts its own failure.
+                    trace = [location]
+                    line = tail
+        elif content and content[0].isspace() and _FRAME.match(content):
             frame = line
-            if pytest_frame:
-                filename, number, function = pytest_frame.groups()
-                frame = f'File "{filename}", line {number}'
-                if function:
-                    frame += f", in {function}"
+        if frame:
             if len(trace) < 50:
                 trace.append(frame)
             elif trace[0].startswith(_PYTHON_START) and frame.startswith('File "'):

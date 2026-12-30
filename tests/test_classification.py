@@ -163,6 +163,43 @@ def test_extracts_test_context_and_python_trace():
     assert "test_cart.py" in result.stack_trace[1]
 
 
+@pytest.mark.parametrize(
+    ("path", "number", "message", "category"),
+    [
+        ("tests/test_a.py", 15, "AssertionError: bad value", "test"),
+        ("src/app.py", 42, "KeyError: 'missing'", "unknown"),
+    ],
+)
+def test_pytest_line_keeps_the_exception_and_frame(path, number, message, category):
+    result = classify_log(f"{path}:{number}: {message}\n", "downloaded")
+
+    assert result.category == category
+    assert result.exception_type == message.partition(":")[0]
+    assert result.message == message
+    assert result.stack_trace == (f'File "{path}", line {number}',)
+    assert result.fingerprint is not None
+    traceback = f'  File "{path}", line 1\n{message}'
+    assert result.fingerprint == classify_log(traceback, "downloaded").fingerprint
+
+
+def test_pytest_line_failures_keep_separate_frames():
+    log = "a.py:1: AssertionError: bad value\nb.py:2: AssertionError: bad value\n"
+    result = classify_log(log, "downloaded", include_additional=True)
+
+    assert result.stack_trace == ('File "a.py", line 1',)
+    (other,) = result.additional_diagnoses
+    assert other.stack_trace == ('File "b.py", line 2',)
+    assert result.fingerprint != other.fingerprint
+
+
+def test_pytest_line_can_repeat_the_preceding_exception():
+    log = "E   AssertionError: bad value\ntest_a.py:15: AssertionError: bad value\n"
+    result = classify_log(log, "downloaded", include_additional=True)
+
+    assert result.stack_trace == ('File "test_a.py", line 15',)
+    assert result.additional_diagnoses == ()
+
+
 def test_pytest_fingerprint_matches_traceback_at_the_innermost_frame():
     log = (
         "tests/test_a.py:10: in test_helper\n"
