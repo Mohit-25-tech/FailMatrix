@@ -167,6 +167,7 @@ def test_extracts_test_context_and_python_trace():
     ("path", "number", "message", "category"),
     [
         ("tests/test_a.py", 15, "AssertionError: bad value", "test"),
+        ("test_a.py", 15, "AssertionError", "test"),
         ("src/app.py", 42, "KeyError: 'missing'", "unknown"),
     ],
 )
@@ -192,12 +193,72 @@ def test_pytest_line_failures_keep_separate_frames():
     assert result.fingerprint != other.fingerprint
 
 
-def test_pytest_line_can_repeat_the_preceding_exception():
-    log = "E   AssertionError: bad value\ntest_a.py:15: AssertionError: bad value\n"
+@pytest.mark.parametrize("tail", ["AssertionError: bad value", "AssertionError"])
+def test_pytest_line_can_repeat_the_preceding_exception(tail):
+    log = f"E   AssertionError: bad value\ntest_a.py:15: {tail}\n"
     result = classify_log(log, "downloaded", include_additional=True)
 
+    assert result.message == "AssertionError: bad value"
     assert result.stack_trace == ('File "test_a.py", line 15',)
     assert result.additional_diagnoses == ()
+
+
+@pytest.mark.parametrize(
+    ("prefix", "message"),
+    [
+        ("", "AssertionError: bad value"),
+        (
+            "E   AssertionError: bad value\n    assert False\n",
+            "AssertionError: bad value",
+        ),
+        ("E   KeyError\n", "KeyError"),
+    ],
+)
+def test_pytest_line_summary_keeps_one_named_diagnosis_with_its_frame(prefix, message):
+    log = (
+        "==================== FAILURES ====================\n"
+        f"{prefix}"
+        f"C:\\project\\tests\\test_a.py:15: {message}\n"
+        "============= short test summary info =============\n"
+        f"FAILED tests/test_a.py::test_demo - {message}\n"
+        "1 failed in 0.01s\n"
+    )
+    result = classify_log(log, "downloaded", include_additional=True)
+
+    assert result.primary_test_id == "tests/test_a.py::test_demo"
+    assert result.stack_trace == (r'File "C:\project\tests\test_a.py", line 15',)
+    assert result.message == message
+    assert result.additional_diagnoses == ()
+    assert result == classify_log(log, "downloaded")
+
+
+@pytest.mark.parametrize(
+    ("path", "between", "detail"),
+    [
+        ("test_a.py", "", "bad value"),
+        ("tests/test_a.py", "", "other value"),
+        ("tests/test_a.py", "##[group]Run next\n", "bad value"),
+        (
+            "tests/test_a.py",
+            "tests/test_a.py:42: AssertionError: bad value\n",
+            "bad value",
+        ),
+    ],
+)
+def test_pytest_line_summary_needs_one_matching_location_in_the_step(
+    path, between, detail
+):
+    log = (
+        "tests/test_a.py:15: AssertionError: bad value\n"
+        f"{between}"
+        f"FAILED {path}::test_demo - AssertionError: {detail}\n"
+    )
+    result = classify_log(log, "downloaded", include_additional=True)
+
+    assert result.primary_test_id == f"{path}::test_demo"
+    assert result.stack_trace == ()
+    (other,) = result.additional_diagnoses
+    assert other.stack_trace == ('File "tests/test_a.py", line 15',)
 
 
 def test_pytest_fingerprint_matches_traceback_at_the_innermost_frame():

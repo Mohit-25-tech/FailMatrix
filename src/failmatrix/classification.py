@@ -263,6 +263,22 @@ def _test_matches(node: str, label: str) -> bool:
     return label in {node, qualified.replace("::", "."), node.rsplit("::", 1)[-1]}
 
 
+def _take_pytest_frame(
+    lines: list[tuple[str, str, str]], node: str, message: str
+) -> str | None:
+    """Match a summary to one unambiguous line diagnostic from this step."""
+    path = node.partition("::")[0].replace("\\", "/")
+    matches = []
+    for index, (filename, detail, _) in enumerate(lines):
+        if detail != message:
+            continue
+        # Pytest can print an absolute path but a relative node ID.
+        absolute = filename.startswith("/") or filename[1:3] == ":/"
+        if filename == path or (absolute and filename.endswith("/" + path)):
+            matches.append(index)
+    return lines.pop(matches[0])[2] if len(matches) == 1 else None
+
+
 def classify_log(
     log: str | None,
     log_status: str,
@@ -357,6 +373,7 @@ def classify_log(
 
     test_id = None
     trace: list[str] = []
+    pytest_lines: list[tuple[str, str, str]] = []
     source_assertion = None
     cleanup = False
     attach_frames = False
@@ -390,6 +407,7 @@ def classify_log(
                     confirmed_ids = []
                     test_id = None
                     trace = []
+                    pytest_lines.clear()
                     source_assertion = None
                     attach_frames = False
                     cleanup = label.lower().startswith("post ")
@@ -453,6 +471,18 @@ def classify_log(
             if test_id not in step_ids:
                 step_ids.append(test_id)
             trace = []
+            if summary and summary[2] and pytest_lines:
+                if location := _take_pytest_frame(pytest_lines, test_id, summary[2]):
+                    trace = [location]
+                    # The named diagnosis replaces the unscoped line.
+                    for key, prior in list(diagnoses.items()):
+                        if (
+                            prior.test_id is None
+                            and prior.message == summary[2]
+                            and prior.stack_trace == (location,)
+                        ):
+                            del diagnoses[key]
+                            break
         if is_traceback:
             trace = [line]
             continue
@@ -464,9 +494,11 @@ def classify_log(
             if function:
                 frame = f"{location}, in {function}"
             elif _EXCEPTION.match(tail):
-                # Pytest can repeat a preceding E line at the failure location.
-                if ":" not in tail or (
-                    finding and attach_frames and not trace and finding.message == tail
+                if test_id is None and len(pytest_lines) < _MAX_DIAGNOSES:
+                    pytest_lines.append((filename.replace("\\", "/"), tail, location))
+                # A bare type can be the footer of a detailed pytest failure.
+                if ":" not in tail and (
+                    test_id or (finding and attach_frames and finding.exception == tail)
                 ):
                     frame = location
                 else:
@@ -547,17 +579,32 @@ def classify_log(
             # A pytest summary identifies this line, not a new failure section.
             test_id = None
             source_assertion = None
-        if finding is None or (
-            not failed_step_only and matches_failed_step(candidate.step),
-            candidate.strength,
-        ) > (
-            not failed_step_only and matches_failed_step(finding.step),
-            finding.strength,
+        # A location or summary can complete the same failure without outranking it.
+        completes_pytest_line = bool(
+            finding
+            and (pytest_frame or summary)
+            and finding_ids is step_ids
+            and finding.test_id in (None, candidate.test_id)
+            and candidate.trace
+            and finding.message == candidate.message
+            and (not finding.trace or finding.trace == candidate.trace)
+        )
+        if (
+            finding is None
+            or completes_pytest_line
+            or (
+                not failed_step_only and matches_failed_step(candidate.step),
+                candidate.strength,
+            )
+            > (
+                not failed_step_only and matches_failed_step(finding.step),
+                finding.strength,
+            )
         ):
             finding = candidate
             finding_ids = step_ids
             finding_aliases = confirmed_ids
-            attach_frames = bool(
+            attach_frames = not pytest_frame and bool(
                 exception or (test_id and message.startswith("assert "))
             )
             if attach_frames:
