@@ -482,6 +482,21 @@ def test_redacted_baseline_log_cannot_supply_a_fingerprint_or_excerpt():
     assert "opaque-baseline-secret" not in str(verdict)
 
 
+def test_baseline_with_redacted_sibling_test_id_attributes_clean_primary():
+    baseline_log = (
+        LOG
+        + "\nFAILED tests/test_other.py::test_helper[token=opaque-baseline-secret]"
+        + " - ValueError: nope\n"
+    )
+    verdict, _ = exercise(
+        jobs=[metadata(200, "failure")],
+        logs={200: baseline_log},
+    )
+    assert verdict.verdict == "observed pre-existing failure"
+    assert verdict.baselines[0].relation == "matching_baseline_failure"
+    assert "opaque-baseline-secret" not in str(verdict)
+
+
 def test_oversized_baseline_log_falls_back_to_its_failed_step(monkeypatch):
     monkeypatch.setattr(github, "MAX_LOG_BYTES", 100)
     # The test server keeps the log of job 200 and that of its step 2 by number.

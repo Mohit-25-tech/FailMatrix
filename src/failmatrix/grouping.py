@@ -100,7 +100,12 @@ def _supported(classification: Classification) -> bool:
         return False
     if any(
         REDACTED in value
-        for value in (message, *classification.test_ids, *classification.stack_trace)
+        for value in (
+            message,
+            classification.primary_test_id or "",
+            classification.exception_type or "",
+            *classification.stack_trace,
+        )
     ):
         return False
     if (

@@ -374,3 +374,93 @@ def test_save_failure_preserves_cli_json_stdout(tmp_path, monkeypatch, problem):
     assert "unexpected token value" not in res.stderr
     if problem != "storage":
         assert not path.exists()
+
+
+_SIBLING_REDACTED_LOG = (
+    "FAILED tests/test_a.py::test_clean - AssertionError: expected 1 got 2\n"
+    "FAILED tests/test_b.py::test_helper[token=abc] - ValueError: nope\n"
+)
+
+
+def test_clean_primary_signature_kept_with_redacted_sibling_test_id():
+    from failmatrix.classification import Classification, classify_log
+    from failmatrix.grouping import _supported
+    from failmatrix.history import models as hmodels
+    from failmatrix.security import REDACTED, Redactor
+
+    cls = classify_log(_SIBLING_REDACTED_LOG, "downloaded", include_additional=True)
+    assert cls.primary_test_id == "tests/test_a.py::test_clean"
+    assert cls.fingerprint is not None
+    assert hmodels._signatures(cls, Redactor()) == ((cls.fingerprint, "test"),)
+
+    redacted_sibling = Classification(
+        "downloaded",
+        cls.category,
+        cls.message,
+        ("tests/test_a.py::test_clean", f"tests/test_b.py::test_helper[{REDACTED}]"),
+        cls.exception_type,
+        cls.stack_trace,
+        fingerprint=cls.fingerprint,
+        primary_test_id=cls.primary_test_id,
+    )
+    assert _supported(redacted_sibling)
+
+
+@pytest.mark.parametrize("field", ["primary_test_id", "message", "stack_trace"])
+def test_dirty_own_signature_field_is_excluded(field):
+    from failmatrix.classification import Classification, classify_log
+    from failmatrix.grouping import _supported
+    from failmatrix.history import models as hmodels
+    from failmatrix.security import REDACTED, Redactor
+
+    redactor = Redactor()
+    if field == "primary_test_id":
+        cls = classify_log(
+            "FAILED tests/test_b.py::test_helper[token=abc] - AssertionError: bad\n",
+            "downloaded",
+        )
+        assert not _supported(
+            Classification(
+                "downloaded",
+                "test",
+                "AssertionError: bad",
+                (f"tests/test_a.py::test_clean[{REDACTED}]",),
+                "AssertionError",
+                (),
+                fingerprint="f" * 16,
+                primary_test_id=f"tests/test_a.py::test_clean[{REDACTED}]",
+            )
+        )
+    elif field == "message":
+        cls = classify_log(
+            "FAILED tests/test_a.py::test_clean - AssertionError: token=abc\n",
+            "downloaded",
+        )
+    else:
+        cls = Classification(
+            "downloaded",
+            "test",
+            "AssertionError: bad",
+            ("tests/test_a.py::test_clean",),
+            "AssertionError",
+            ('File "/tmp/token=abc/test_a.py", line 10',),
+            fingerprint="f" * 16,
+            primary_test_id="tests/test_a.py::test_clean",
+        )
+    assert hmodels._signatures(cls, redactor) == ()
+
+
+def test_sqlite_stores_clean_primary_without_redacted_sibling_bytes(tmp_path):
+    from failmatrix.classification import classify_log
+    from failmatrix.security import REDACTED, Redactor
+
+    redactor = Redactor()
+    cls = classify_log(_SIBLING_REDACTED_LOG, "downloaded", include_additional=True)
+    path = tmp_path / "history.sqlite"
+    SQLiteStore(path).save(REPO, records(sample(log=_SIBLING_REDACTED_LOG), redactor))
+    rows = SQLiteStore(path).query()
+    assert len(rows) == 1
+    assert rows[0]["fingerprint"] == cls.fingerprint
+    raw_db = path.read_bytes()
+    assert b"token=abc" not in raw_db
+    assert REDACTED.encode("ascii") not in raw_db

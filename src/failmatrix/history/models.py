@@ -169,7 +169,6 @@ def _signatures(
             candidate.message,
             candidate.primary_test_id,
             candidate.exception_type,
-            *candidate.test_ids,
             *candidate.stack_trace,
         )
         if (

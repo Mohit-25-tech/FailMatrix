@@ -332,7 +332,8 @@ def attribute_failures(
                 REDACTED in value
                 for value in (
                     result.message or "",
-                    *result.test_ids,
+                    result.primary_test_id or "",
+                    result.exception_type or "",
                     *result.stack_trace,
                 )
             )
