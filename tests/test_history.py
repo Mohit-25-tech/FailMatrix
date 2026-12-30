@@ -374,3 +374,31 @@ def test_save_failure_preserves_cli_json_stdout(tmp_path, monkeypatch, problem):
     assert "unexpected token value" not in res.stderr
     if problem != "storage":
         assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["prune", "--before", "2026-10-01", "--dry-run"],
+        ["prune", "--before", "2026-10-01", "--confirm"],
+        ["forget", "org/repo", "--confirm"],
+    ],
+)
+def test_prune_and_forget_missing_db_reports_init_hint(tmp_path, args):
+    path = tmp_path / "missing.sqlite3"
+    res = CliRunner().invoke(cli.app, ["history", "--db", str(path), *args])
+    assert res.exit_code == 1
+    assert "Run history init or ingest --save-history first." in res.stderr
+    assert not path.exists()
+
+
+def test_prune_and_forget_invalid_db_keeps_invalid_message(tmp_path):
+    path = tmp_path / "corrupt.sqlite3"
+    path.write_bytes(b"not sqlite")
+    for args in (
+        ["prune", "--before", "2026-10-01", "--dry-run"],
+        ["forget", "org/repo", "--confirm"],
+    ):
+        res = CliRunner().invoke(cli.app, ["history", "--db", str(path), *args])
+        assert res.exit_code == 1
+        assert "unavailable or invalid" in res.stderr

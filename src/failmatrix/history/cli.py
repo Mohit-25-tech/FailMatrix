@@ -129,6 +129,8 @@ def prune(
         raise typer.BadParameter("--confirm conflicts with --dry-run.")
     cutoff = _date(before)
     try:
+        if ctx.obj.status() is None:
+            raise HistoryError("Run history init or ingest --save-history first.")
         totals = ctx.obj.prune(cutoff, dry_run=not confirm)
     except HistoryError as error:
         report_error(error)
@@ -149,6 +151,8 @@ def forget(
     if not confirm:
         raise typer.BadParameter("Pass --confirm to delete repository history.")
     try:
+        if ctx.obj.status() is None:
+            raise HistoryError("Run history init or ingest --save-history first.")
         count = (
             ctx.obj.forget_id(repo_id) if repo_id is not None else ctx.obj.forget(repo)
         )
