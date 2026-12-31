@@ -421,3 +421,78 @@ def test_flaky_empty_results(tmp_path, output_format):
         assert report["results"] == []
     else:
         assert "No imported test outcomes match these filters." in result.stdout
+
+
+@pytest.mark.parametrize(
+    "mutate,message",
+    [
+        (
+            lambda d: d.update(schema_version=2),
+            "Unsupported test manifest schema version.",
+        ),
+        (
+            lambda d: d.update(schema_version=True),
+            "Unsupported test manifest schema version.",
+        ),
+        (
+            lambda d: d.update(job_id="not-an-int"),
+            "Manifest has an invalid job identity or commit.",
+        ),
+        (
+            lambda d: d.update(head_sha="A" * 40),
+            "Manifest has an invalid job identity or commit.",
+        ),
+        (
+            lambda d: d.update(head_sha="a" * 39),
+            "Manifest has an invalid job identity or commit.",
+        ),
+        (
+            lambda d: d.update(complete="yes"),
+            "Manifest completeness must be a boolean.",
+        ),
+        (
+            lambda d: d["context"].update(dependency_digest="z" * 64),
+            "Manifest dependency digest must be a SHA-256 hex digest.",
+        ),
+        (
+            lambda d: d["context"].update(dependency_digest="b" * 63),
+            "Manifest dependency digest must be a SHA-256 hex digest.",
+        ),
+        (
+            lambda d: d["results"][0].update(test_id="test_no_module"),
+            "Manifest test IDs must include a module and exact test name.",
+        ),
+        (
+            lambda d: d["results"][0].update(test_id="::test_empty_module"),
+            "Manifest test IDs must include a module and exact test name.",
+        ),
+        (
+            lambda d: d["results"][0].update(test_id="suite.py::"),
+            "Manifest test IDs must include a module and exact test name.",
+        ),
+        (
+            lambda d: d["results"][0].update(outcome="flaky"),
+            "Manifest contains an unsupported test outcome.",
+        ),
+    ],
+    ids=[
+        "unsupported-schema",
+        "boolean-schema",
+        "invalid-job-id",
+        "uppercase-sha",
+        "short-sha",
+        "non-boolean-complete",
+        "non-hex-digest",
+        "short-digest",
+        "missing-separator",
+        "empty-module",
+        "empty-name",
+        "unsupported-outcome",
+    ],
+)
+def test_manifest_rejects_invalid_fields(tmp_path, mutate, message):
+    data = payload(attempt(1, "failure"), "failed")
+    mutate(data)
+    with pytest.raises(HistoryError) as excinfo:
+        manifest(tmp_path, data)
+    assert str(excinfo.value) == message
