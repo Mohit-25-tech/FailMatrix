@@ -41,6 +41,13 @@ def compare(
     discover: Annotated[
         bool, typer.Option(help="Select recent pull requests.")
     ] = False,
+    state: Annotated[
+        str | None,
+        typer.Option(
+            help="Filter --discover by PR state (open, closed, or all).",
+            show_default="all",
+        ),
+    ] = None,
     limit: Annotated[int | None, typer.Option(min=2, max=MAX_PRS)] = None,
     offline: Annotated[
         bool, typer.Option(help="Read saved history without GitHub calls.")
@@ -60,6 +67,14 @@ def compare(
     ] = "terminal",
 ) -> None:
     """Compare failure signatures across PR revisions in a single repository."""
+    if state is None:
+        state = "all"
+    elif offline:
+        raise typer.BadParameter("--state cannot be used with --offline.")
+    elif not discover:
+        raise typer.BadParameter("--state requires --discover.")
+    elif state not in {"open", "closed", "all"}:
+        raise typer.BadParameter("Use open, closed, or all.", param_hint="--state")
     selected = sorted(set(pr or []))
     if discover == bool(selected):
         raise typer.BadParameter("Select PRs with --pr or use --discover.")
@@ -122,7 +137,7 @@ def compare(
                 if discover:
                     try:
                         selected = sorted(
-                            api.pull_requests(repository.slug, limit or 5)
+                            api.pull_requests(repository.slug, limit or 5, state=state)
                         )
                     except GitHubError as error:
                         notes.append(f"PR discovery: {error}")

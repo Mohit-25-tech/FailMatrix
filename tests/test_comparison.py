@@ -189,7 +189,7 @@ def mock_github(
     private=False,
     rebase=False,
     unsupported=False,
-    discover=False,
+    discovery_state=None,
     denied=None,
     invalid_fork=False,
 ):
@@ -217,7 +217,8 @@ def mock_github(
                     "visibility": "private" if private else "public",
                 },
             )
-        if path == "/pulls" and discover:
+        if path == "/pulls" and discovery_state is not None:
+            assert request.url.params["state"] == discovery_state
             assert request.url.params["per_page"] == "2"
             return httpx.Response(200, json=[{"number": 2}, {"number": 1}])
         if path in {"/pulls/1", "/pulls/2"}:
@@ -317,8 +318,45 @@ def mock_github(
     return httpx.MockTransport(response), requests
 
 
+@pytest.mark.parametrize("state", ["open", "closed", "all"])
+def test_discovery_state_cli(tmp_path, monkeypatch, state):
+    transport, requests = mock_github(discovery_state=state)
+    client = httpx.Client
+    monkeypatch.setattr(
+        comparison_cli.httpx, "Client", lambda **_: client(transport=transport)
+    )
+    args = ["compare", "--repo", REPO.slug, "--db", str(tmp_path / "history.sqlite")]
+    result = CliRunner().invoke(
+        app,
+        [*args, "--anonymous", "--discover", "--state", state, "--limit", "2"],
+    )
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert requests.count("/pulls") == 1
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--discover", "--state", "merged"], "open, closed, or all"),
+        (["--discover", "--state", ""], "open, closed, or all"),
+        (["--state", "open"], "requires --discover"),
+        (["--pr", "1", "--pr", "2", "--state", "all"], "requires --discover"),
+        (["--discover", "--offline", "--state", "closed"], "--offline"),
+        (["--discover", "--offline", "--state", "all"], "--offline"),
+    ],
+)
+def test_invalid_discovery_state_cli(monkeypatch, options, message):
+    def unexpected_client(**kwargs):
+        pytest.fail("Invalid state options should fail before opening a client")
+
+    monkeypatch.setattr(comparison_cli.httpx, "Client", unexpected_client)
+    result = CliRunner().invoke(app, ["compare", "--repo", REPO.slug, *options])
+    assert result.exit_code == 2
+    assert "--state" in result.stderr and message in result.stderr
+
+
 def test_live_adapter_save_cache_and_offline_cli(tmp_path, monkeypatch):
-    transport, requests = mock_github(discover=True)
+    transport, requests = mock_github(discovery_state="all")
     client = httpx.Client
     monkeypatch.setattr(
         comparison_cli.httpx, "Client", lambda **_: client(transport=transport)
