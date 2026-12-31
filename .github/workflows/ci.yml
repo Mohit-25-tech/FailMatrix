@@ -58,16 +58,42 @@ jobs:
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked mypy
+          uv run --locked python .github/scripts/check_docs.py
+          uv run --locked python benchmarks/benchmark_report.py --iterations 1
           uv build
           uv run --locked twine check --strict dist/*
-      - name: Install and exercise the wheel outside the checkout
+      - name: Lint GitHub Actions workflows with pinned actionlint
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+      - name: Install and exercise wheel and sdist outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
-          uv venv --python 3.11 wheel-test
-          uv pip install --python wheel-test/bin/python "$GITHUB_WORKSPACE"/dist/*.whl
-          uv pip check --python wheel-test/bin/python
-          wheel-test/bin/failmatrix --version | grep -Fx "failmatrix $(wheel-test/bin/python -c 'from importlib.metadata import version; print(version("failmatrix"))')"
-          wheel-test/bin/failmatrix ingest --help
+          for kind in wheel sdist; do
+            venv="$RUNNER_TEMP/${kind}-test"
+            if [ "$kind" = "wheel" ]; then
+              artifacts=("$GITHUB_WORKSPACE"/dist/*.whl)
+            else
+              artifacts=("$GITHUB_WORKSPACE"/dist/*.tar.gz)
+            fi
+            uv venv --python 3.11 "$venv"
+            uv pip install --python "$venv/bin/python" "${artifacts[@]}"
+            uv pip check --python "$venv/bin/python"
+            expected="failmatrix $("$venv/bin/python" -c 'from importlib.metadata import version; print(version("failmatrix"))')"
+            "$venv/bin/failmatrix" --version | grep -Fx "$expected"
+            "$venv/bin/failmatrix" ingest --help > /dev/null
+            "$venv/bin/failmatrix" history --help > /dev/null
+            "$venv/bin/failmatrix" flaky --help > /dev/null
+            "$venv/bin/failmatrix" compare --help > /dev/null
+            db="$RUNNER_TEMP/${kind}-history.sqlite3"
+            "$venv/bin/failmatrix" history --db "$db" init
+            "$venv/bin/failmatrix" history --db "$db" status | grep -q "History schema"
+            rm -rf "$venv" "$db"
+          done
 
   dependency-review:
     if: github.event_name == 'pull_request'

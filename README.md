@@ -1,194 +1,398 @@
-# FailMatrix
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="FailMatrix — Local, read-only GitHub Actions CI failure diagnostics" width="100%" />
+</p>
 
-[![PyPI](https://img.shields.io/pypi/v/failmatrix.svg)](https://pypi.org/project/failmatrix/)
-[![CI](https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://pypi.org/project/failmatrix/"><img src="https://img.shields.io/pypi/v/failmatrix?color=6366F1&amp;label=PyPI&amp;style=flat-square" alt="PyPI version" /></a>
+  <a href="https://pypi.org/project/failmatrix/"><img src="https://img.shields.io/pypi/pyversions/failmatrix?color=4F46E5&amp;label=Python&amp;style=flat-square" alt="Python versions" /></a>
+  <a href="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml"><img src="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/codeql.yml"><img src="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/codeql.yml/badge.svg" alt="CodeQL status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Mohit-25-tech/FailMatrix?color=7C3AED&amp;label=License&amp;style=flat-square" alt="Apache 2.0 License" /></a>
+  <a href="https://pypistats.org/packages/failmatrix"><img src="https://img.shields.io/pypi/dm/failmatrix?color=8B5CF6&amp;label=Monthly%20Downloads&amp;style=flat-square" alt="Monthly downloads excluding mirrors" /></a>
+<a href="https://pypistats.org/packages/failmatrix"><img src="https://img.shields.io/badge/Downloads%20with%20mirrors-1%2C149-6366F1?style=flat-square" alt="Downloads including mirrors" /></a>
+  <a href="https://github.com/Mohit-25-tech/FailMatrix/graphs/contributors"><img src="https://img.shields.io/github/contributors/Mohit-25-tech/FailMatrix?color=A855F7&amp;label=Contributors&amp;style=flat-square" alt="GitHub contributors" /></a>
+</p>
 
-FailMatrix is a Python CLI for triaging failed GitHub Actions checks. Give it a
-pull request or workflow URL to see which jobs failed, which failures share
-evidence, and whether comparable base-branch checks help explain the result.
-It runs locally, uses read-only GitHub access, and keeps links to the original
-runs, attempts, and jobs.
+<p align="center">
+  <strong>Deterministic, read-only diagnostics for GitHub Actions pull request failures.</strong><br />
+  Group repeated failures, compare against exact base-branch evidence, track history locally, detect flaky tests, and compare PRs — with zero LLMs, cloud backends, or GitHub writes.
+</p>
 
-**Published release:** [v0.1.2 on PyPI](https://pypi.org/project/failmatrix/0.1.2/)
-(2026-12-29). Includes separate counts for failed jobs, failed attempts, and
-latest run outcomes, `failed step only` log labels, conflicting format
-rejection, chunked-log EOF and step-fallback fixes, reusable workflow
-verification, diagnostic accuracy and memory improvements. See the
-[changelog](CHANGELOG.md) for release history.
+<p align="center">
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#cli-reference">CLI Reference</a> ·
+  <a href="#github-actions-integration">GitHub Action</a> ·
+  <a href="#security-and-limits">Security &amp; Limits</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
-## Quick start
+---
 
-Use Python 3.11+ and [uv](https://docs.astral.sh/uv/). Sign in with
-`gh auth login` if you need access to job logs. FailMatrix also accepts
-`GH_TOKEN` or `GITHUB_TOKEN`, in that order before the active GitHub CLI login.
-Use `--anonymous` to bypass local credentials for public metadata.
+> **Release status:** The latest published release on PyPI is **[`v0.1.2`](https://pypi.org/project/failmatrix/0.1.2/)** (2026-12-29).
+> Features marked **`main` (unreleased)** below are merged on `main` and available when installing from source, ahead of the next PyPI release.
+
+## Why FailMatrix?
+
+When a pull request fails across a matrix of workflows, operating systems, and Python versions, triaging in the GitHub UI means opening logs one by one, mentally deduplicating stack traces, and guessing whether a failure already existed on `main`.
+
+| Manual CI triage | With FailMatrix |
+| --- | --- |
+| Open dozens of raw Actions logs across reruns and matrix jobs | Collect bounded metadata and logs for a PR or run in one command |
+| Visually scan noisy ANSI logs for the actual root error | Deterministic classification across 12 failure categories plus `unknown` |
+| Spot whether six red checks are one bug or six different bugs | Exact SHA-256 fingerprinting groups supported failures with source links |
+| Manually hunt down matching base-branch runs at the exact SHA | Verifies workflow trees, runner labels, steps, and timing before attributing |
+| Lose context after logs expire on GitHub | Opt-in local SQLite history keeps sanitized fingerprints and outcomes |
+| Copy raw logs that might leak tokens or control sequences | Redacts known secrets, signed URLs, auth headers, and escape codes first |
+
+## Features
+
+| Capability | Description | Availability |
+| --- | --- | --- |
+| **Read-only ingestion** | Collects PR or workflow run metadata, attempts, jobs, and bounded failed-job logs with failed-step fallback | `v0.1.2` |
+| **Log classification** | Deterministic rules for `build`, `configuration`, `dependency`, `lint`, `network`, `performance`, `permission`, `repository_policy`, `resource`, `test`, `timeout`, `typecheck`, and `unknown` | `v0.1.2` (expanded on `main`) |
+| **Fingerprinting & grouping** | Normalizes paths, line offsets, addresses, and Bazel action counts; groups exact supported failures with source provenance | `v0.1.2` (expanded on `main`) |
+| **Base-branch attribution** | Compares PR failures against verified exact base-SHA push runs with local reusable workflow tree verification | `v0.1.2` |
+| **Reports (Terminal / Markdown / JSON)** | Human triage output, escaped Markdown reports, and structured JSON with counts, coverage limits, and next steps | `v0.1.2` |
+| **Security & redaction** | Strips ANSI/bidi/control chars, redacts known token prefixes, auth headers, private keys, and signed URLs | `v0.1.2` (expanded on `main`) |
+| **GitHub Action** | Composite action generating Markdown artifact reports without checking out PR code | `v0.1.2` |
+| **Multi-failure diagnostics** | Retains `additional_diagnoses` (and `diagnoses_limited`) per job, including secondary JS/Node trailing frames | `main` (unreleased) |
+| **Compact JSON (`--omit-logs`)** | Drops `runs[].attempts[].jobs[].log` before redaction while retaining counts, classifications, excerpts, and links | `main` (unreleased) |
+| **Fast-path CPU optimization** | ASCII fast path in `clean_text()`, `_RedactedStr` skip for repeated passes, and rule-literal pre-filtering in `classify_log()` | `main` (unreleased) |
+| **Local failure history** | Opt-in SQLite store (`--save-history`, `failmatrix history`) with atomic replay, retention pruning, and deletion | `main` (unreleased) |
+| **Flaky-test detection** | Offline `failmatrix flaky` analysis over explicit, operator-trusted test-result manifests | `main` (unreleased) |
+| **Cross-PR failure comparison** | `failmatrix compare` finds shared, recurring, and potentially PR-specific signatures online or offline | `main` (unreleased) |
+
+## Installation
+
+Requires **Python 3.11+**. Use [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`:
 
 ```sh
+# Published release (v0.1.2)
 uv tool install failmatrix==0.1.2
 failmatrix --version
-failmatrix ingest https://github.com/Mohit-25-tech/FailMatrix/pull/23
-failmatrix ingest --format markdown https://github.com/pallets/click/actions/runs/48371594464 > report.md
-failmatrix ingest --format json https://github.com/pytorch/pytorch/actions/runs/50650811245 > evidence.json
+
+# Latest main (includes history, flaky, compare, --omit-logs, and multi-failure diagnostics)
+git clone https://github.com/Mohit-25-tech/FailMatrix.git
+cd FailMatrix
+uv sync --locked
+uv run --locked failmatrix --version
 ```
 
-The FailMatrix PR is a connectivity check that had zero failed jobs in the
-published-wheel audit. The Click and PyTorch examples exercise failure triage
-when GitHub still has the logs. Use a PR URL for the current head and available
-merge revision, a workflow URL to inspect that run, or append `/attempts/N` to
-select one attempt. Supply a PR URL when you want the broadest base comparison.
+### Authentication
 
-If you select an earlier attempt, the failed run count still reflects the
-latest outcome. FailMatrix only warns about a failed run with no recorded
-failed checks when it collected the latest attempt.
+FailMatrix reads credentials in this order:
 
-## GitHub Action
+1. `GH_TOKEN` environment variable
+2. `GITHUB_TOKEN` environment variable
+3. Active GitHub CLI session (`gh auth login`)
 
-To generate a report on demand, copy the [manual workflow example](examples/github-action.yml)
-into `.github/workflows/` and replace its placeholder ref with a reviewed
-commit SHA containing `action.yml`. The action runs on Ubuntu and installs
-FailMatrix **0.1.2** from PyPI in a fresh environment.
+Pass `--anonymous` to ignore local credentials for public metadata requests. Fine-grained tokens need **Actions (read)** and **Pull requests (read)**, plus **Contents (read)** for revision and workflow verification.
 
-Supply a GitHub.com PR or workflow run `url` and a read-only `token`. The
-example grants `actions: read`, `contents: read`, and `pull-requests: read`.
-Use a token authorized for the target repository. The job token is scoped to
-the repository running the workflow.
+## Quick Start
 
-The `report-path` output points to a Markdown file on the runner. The `status`
-output is `complete_for_collected_runs` or `incomplete`. A report-generation
-error fails the step with `status=error` and an empty path. The example uploads
-the report as a short-lived artifact. Review its contents and access before
-sharing it. The action reads CI data without checking out PR code.
+```sh
+# Connectivity check (terminal report)
+failmatrix ingest https://github.com/Mohit-25-tech/FailMatrix/pull/23
 
-## Real-world results
+# Shareable Markdown report for a workflow run
+failmatrix ingest --format markdown https://github.com/pallets/click/actions/runs/48371594464 > report.md
 
-| Public source | What validation observed |
-| --- | --- |
-| [PyTorch workflow](https://github.com/pytorch/pytorch/actions/runs/50650811245) | Seven failed jobs formed one supported test failure group. Attribution was inconclusive. |
-| [JAX PR](https://github.com/jax-ml/jax/pull/43797) | A Bazel action count entered the fingerprint for a failed TPU test, so a changing count could split equivalent failures. See [issue #37](https://github.com/Mohit-25-tech/FailMatrix/issues/37). |
-| [XGBoost pre-commit workflow](https://github.com/dmlc/xgboost/actions/runs/52066758910) | One failed job log downloaded with insufficient evidence for classification or grouping. |
-| [Apache Arrow Python workflow](https://github.com/apache/arrow/actions/runs/52344053763) | One failed job log downloaded and classified as a test failure. It remained ungrouped. |
-| [Click workflow](https://github.com/pallets/click/actions/runs/48371594464) | Two failed jobs formed one group in the Markdown report, which flagged incomplete analysis. |
+# Structured JSON evidence (or add --omit-logs on main)
+failmatrix ingest --format json https://github.com/pytorch/pytorch/actions/runs/50650811245 > evidence.json
 
-These are observations from specific runs. GitHub retention, permissions, and
-reruns can change the evidence available today. See the
-[published-wheel audit](docs/POST_RELEASE_AUDIT.md) and
-[case studies](docs/CASE_STUDIES.md).
+# Inspect one specific attempt
+failmatrix ingest https://github.com/OWNER/REPO/actions/runs/RUN_ID/attempts/1
+```
 
-## Report formats
+> **Note:** Use a **PR URL** for the broadest base-branch attribution. When inspecting an earlier attempt directly, the failed-run count still reflects the latest run outcome, and missing-check warnings apply only when the latest attempt was collected.
 
-The default terminal format is for triage. Use `--format markdown` for a
-shareable report or `--format json` (also `--json`) for structured evidence.
-JSON includes sanitized job log bodies (`runs[].attempts[].jobs[].log`) by
-default, so review it before sharing. Pass `--omit-logs` with `--json` or
-`--format json` to drop each job's `log` field while keeping counts,
-`log_status`, `log_scope`, classifications, excerpts, source links, and
-attribution. These shortened
-excerpts are from a [synthetic PR fixture](benchmarks/report_fixture.py) on
-`main`. Reproduce the fixture without GitHub credentials with
-`uv run --locked pytest tests/test_end_to_end.py`.
+## Terminal Demonstration
 
-**Terminal**
+The output below is produced directly by the offline synthetic PR fixture ([`benchmarks/report_fixture.py`](benchmarks/report_fixture.py)) with no GitHub token required:
+
+```sh
+uv run --locked pytest tests/test_end_to_end.py
+```
 
 ```text
+FailMatrix CI report
+
+PR #42  head 1111111111111111111111111111111111111111  base 2222222222222222222222222222222222222222
+Collected 2 runs, 2 attempts, 4 jobs.
 Failed checks observed: 4 job attempts.
 Failed workflow attempts: 2 of 2 collected.
 Runs whose latest attempt failed: 2 of 2.
+Logs downloaded: 4
+
 Failure grouping: 4 occurrences, 2 unique supported failures, 0 ungrouped.
-```
 
-**Markdown** (selected lines)
-
-```markdown
-# FailMatrix CI report
+failure-61af5ae43767733ee8b781b025a143b642763c7187bba61b64ddd4a4eaae3a9d  test  2 occurrences
 
 Attribution: observed pre-existing failure
 
+- A comparable base job reproduced the exact failure before the PR job.
+- Job 10001: test (downloaded) · source https://github.com/example/project/actions/runs/10/job/10001 · Workflow 1 / tests (case 1, Python 3.11) · attempt 1 https://github.com/example/project/actions/runs/10/attempts/1 · test tests/test_cart.py::test_export · AssertionError: expected value
+- Job 11001: test (downloaded) · source https://github.com/example/project/actions/runs/11/job/11001 · Workflow 2 / tests (case 1, Python 3.11) · attempt 1 https://github.com/example/project/actions/runs/11/attempts/1 · test tests/test_cart.py::test_export · AssertionError: expected value
+- Baseline https://github.com/example/project/actions/runs/20/job/20001 · matching baseline failure · AssertionError: expected value
+- Baseline https://github.com/example/project/actions/runs/21/job/21001 · matching baseline failure · AssertionError: expected value
+
+Next step: Review the linked base failure for context.
+
+failure-c6bac05c0dde124a3d55a5770a19866a8e83c9ff225ab8ea55682e27f36c79a1  test  2 occurrences
+
 Attribution: suspected PR regression
+
+- Every affected execution had a comparable pass at the exact base SHA.
+- Job 10000: test (downloaded) · source https://github.com/example/project/actions/runs/10/job/10000 · Workflow 1 / tests (case 0, Python 3.11) · attempt 1 https://github.com/example/project/actions/runs/10/attempts/1 · test tests/test_cart.py::test_checkout · AssertionError: expected value
+- Job 11000: test (downloaded) · source https://github.com/example/project/actions/runs/11/job/11000 · Workflow 2 / tests (case 0, Python 3.11) · attempt 1 https://github.com/example/project/actions/runs/11/attempts/1 · test tests/test_cart.py::test_checkout · AssertionError: expected value
+- Baseline https://github.com/example/project/actions/runs/20/job/20000 · passing baseline
+- Baseline https://github.com/example/project/actions/runs/21/job/21000 · passing baseline
+
+Next step: Reproduce the job and inspect related PR changes. Open the failed test and source frame to reproduce the assertion locally.
 ```
 
-**JSON** (selected fields)
+JSON mode emits the matching structured `summary` object alongside `runs`, `grouping`, `attribution`, and `notes`:
 
 ```json
 {
   "summary": {
+    "run_count": 2,
+    "attempt_count": 2,
+    "job_count": 4,
     "failed_check_count": 4,
     "failed_attempt_count": 2,
+    "failed_run_count": 2,
+    "failed_runs_without_checks": 0,
+    "workflow_failures_without_jobs": [],
     "unique_failure_count": 2,
-    "ungrouped_occurrence_count": 0
+    "ungrouped_occurrence_count": 0,
+    "log_status_counts": {
+      "downloaded": 4
+    },
+    "analysis_status": "complete_for_collected_runs",
+    "recommended_next_steps": []
   }
 }
 ```
 
-## Local history
+> Pass `--omit-logs` with `--json` or `--format json` (on `main`) to exclude raw `runs[].attempts[].jobs[].log` bodies while keeping all counts, `log_status`, `log_scope`, classifications, excerpts, links, and attribution.
 
-On `main`, pass `--save-history` to ingest to persist sanitized fingerprints
-and execution metadata locally, then query with `failmatrix history`. See the
-[history guide](docs/HISTORY_STORAGE.md) for filters, privacy and deletion.
+## How It Works
 
-## How to read the results
+### Classification, Fingerprinting, Grouping & Attribution
 
-On `main`, reports can show additional diagnoses from the same job when
-distinct tests, source diagnostics, or exception traces support them. JSON
-retains the primary classification and adds `additional_diagnoses` and
-`diagnoses_limited`. Grouping and PR attribution still use the primary
-diagnosis. Evidence limits can leave additional failures undiscovered.
+1. **Classification** (`classification.py`) parses ANSI-cleaned log lines into one of 12 categories (`build`, `configuration`, `dependency`, `lint`, `network`, `performance`, `permission`, `repository_policy`, `resource`, `test`, `timeout`, `typecheck`) or `unknown`, respecting runner step boundaries and keeping generic wrapper messages out of the way of real failures. On `main`, secondary distinct failures are preserved in `additional_diagnoses` (bounded by `diagnoses_limited`).
+2. **Fingerprinting** produces a deterministic SHA-256 hash over normalized `[category, primary_test_id, exception_type, message, site]` — stripping runner workspace prefixes, memory addresses, line/column offsets, and volatile Bazel action counts.
+3. **Grouping** (`grouping.py`) merges exact supported fingerprints within one PR revision (or standalone run). Partial logs, `unknown` failures, redacted evidence, summary-only lines without explicit Bazel `FAIL:` target+outcome evidence, and unverified revisions remain ungrouped.
+4. **Baseline comparison** (`attribution.py`) compares each supported group against push runs at the exact PR base SHA after checking workflow content parity (caller + local reusable workflows), runner labels, runner group, step identity, and completion timing:
+   - **Suspected PR regression:** every affected execution has a comparable passing baseline and no conflicting candidate.
+   - **Observed pre-existing failure:** a comparable baseline reproduced the same normalized failure before the PR job started.
+   - **Possible flaky behavior:** a comparable later attempt passed after a test failure in the same PR run, or after a matching test failure in the same baseline run.
+   - **Inconclusive:** collected evidence does not support a stronger verdict.
 
-**Grouping uses exact fingerprints.** A fingerprint combines normalized
-diagnostic evidence such as the category, test identifier, error message, and
-source location. Complete, supported evidence can group across jobs, platforms,
-and workflows for the same PR revision. Generic errors, insufficient logs,
-and unverified revisions remain ungrouped. Each group retains its occurrences
-and source links.
+### Local History, Flaky Detection & Cross-PR Comparison (`main`, unreleased)
 
-**Attribution compares evidence at the exact PR base SHA.** FailMatrix looks
-for comparable workflow and job execution, including matching workflow files,
-runner labels, and steps. The caller and its local reusable workflows must
-have matching contents at both revisions. Verification is limited to ten files
-per caller chain, including the caller, with a 128 KiB limit per file.
-Unverifiable configuration, including external reusable workflows, cannot
-support a baseline verdict. FailMatrix reports four possible verdicts:
+All three capabilities are **opt-in**, local-first, and omit raw logs, failure messages, and credentials from SQLite:
 
-- **Suspected PR regression:** Each affected execution has a comparable passing
-  baseline and the collected evidence contains no conflicting candidate.
-- **Observed pre-existing failure:** A comparable baseline reproduced the same
-  normalized failure.
-- **Possible flaky behavior:** A comparable later attempt passed after a test
-  failure in the same PR run, or after a matching test failure in the same
-  baseline run. Timeouts and infrastructure failures alone do not qualify.
-- **Inconclusive:** The available evidence supports no stronger verdict.
+- **Historical failure tracking** ([`docs/HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md)) — save sanitized fingerprints and execution metadata with `ingest --save-history`, query by repository/category/UTC date with `failmatrix history`, preview or apply retention with `history prune`, and remove a repository completely with `history forget`. Private/internal repos require `--allow-private-history`.
+- **Flaky-test detection** ([`docs/FLAKY.md`](docs/FLAKY.md)) — import explicit, operator-trusted test-result manifests (`schema_version: 1`, see [`examples/flaky/test-results.json`](examples/flaky/test-results.json)) with `history import-test-results --trust-source`, then run `failmatrix flaky` offline to classify **suspected flaky** (moderate/high confidence based on transition count), **recurring failure**, or **insufficient evidence**.
+- **Cross-PR failure comparison** ([`docs/COMPARISON.md`](docs/COMPARISON.md)) — run `failmatrix compare` online (explicit PRs or `--discover`) or `--offline` against saved history to classify signatures as **shared**, **recurring**, **potentially PR specific**, or **observed in one PR** within matching verified workflow and runner contexts.
 
-A verdict describes the collected evidence. It cannot establish what caused a
-failure. Missing logs, skipped steps, and incompatible jobs cannot count as
-passing baselines.
+```sh
+# History
+failmatrix history init
+failmatrix ingest https://github.com/OWNER/REPO/pull/123 --save-history
+failmatrix history --repo OWNER/REPO --category test --since 2026-12-01 --format json
 
-### Limits and incomplete evidence
+# Flaky-test detection (offline over trusted manifests)
+failmatrix history import-test-results attempt-1.json --trust-source
+failmatrix flaky --repo OWNER/REPO --workflow .github/workflows/tests.yml --test 'tests/test_cart.py::test_add'
 
-- FailMatrix supports GitHub.com and GitHub Actions. Logs can expire or require
-  authentication even in public repositories. Fine-grained tokens need Actions
-  and Pull requests read access, plus Contents read access for revision and
-  workflow checks.
-- PR collection permits up to 300 requests including retries and shares a
-  180-second network deadline with baseline reads. Job logs are capped at
-  1 MiB each and 10 MiB total, with a separate 4 MiB baseline log budget.
-- A known oversized job log can fall back to a single identified failed step, for
-  a baseline job too.
-  Partial logs can still support a classification, but cannot establish a
-  supported group. Unfamiliar tooling may produce an unknown or insufficient
-  result. Counts cover only collected evidence.
-- Redaction removes recognized secrets and terminal control sequences. Inspect
-  every report for sensitive repository details before sharing it.
+# Cross-PR comparison (online or offline)
+failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --format markdown
+failmatrix compare --repo OWNER/REPO --discover --limit 5 --save-history
+failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --offline
+```
+
+## Architecture
+
+### System Architecture
+
+```mermaid
+flowchart LR
+    Target["PR or Run URL"] --> CLI["Typer CLI (cli.py)"]
+    CLI --> GH["Read-only GitHub Adapter (github.py)"]
+    GH --> API["GitHub REST API & Log Storage"]
+    GH --> Sec["Redaction & Sanitization (security.py)"]
+    Sec --> Cls["Classification & Fingerprinting (classification.py)"]
+    Cls --> Grp["Revision Grouping (grouping.py)"]
+    Grp --> Attr["Baseline Attribution (attribution.py)"]
+    Attr --> Rep["Report Builder & Renderer (reporting.py)"]
+    Rep --> Out["Terminal / Markdown / JSON"]
+    Cls -. "opt-in (--save-history)" .-> Hist["SQLite History (history/)"]
+    Hist -. "offline" .-> Flaky["Flaky Detector (flaky.py)"]
+    Hist -. "online / offline" .-> Cmp["Cross-PR Comparison (comparison.py)"]
+```
+
+### CI Analysis Workflow
+
+```mermaid
+flowchart TD
+    A["Parse & validate GitHub.com URL"] --> B["Fetch PR / run / attempt / job metadata"]
+    B --> C["Download bounded failed logs (step fallback if oversized)"]
+    C --> D["Clean control chars & redact secrets"]
+    D --> E["Classify failures & compute SHA-256 fingerprints"]
+    E --> F{"Supported complete evidence?"}
+    F -- "No" --> U["Mark ungrouped with explicit reason"]
+    F -- "Yes" --> G["Group exact fingerprints within revision"]
+    G --> H{"Comparable base SHA run verified?"}
+    H -- "Passing baseline" --> V1["Suspected PR regression"]
+    H -- "Matching failure" --> V2["Observed pre-existing failure"]
+    H -- "Pass after test failure" --> V3["Possible flaky behavior"]
+    H -- "Missing / incompatible" --> V4["Inconclusive"]
+    U --> R["Render report with source links & next steps"]
+    V1 --> R
+    V2 --> R
+    V3 --> R
+    V4 --> R
+```
+
+## GitHub Actions Integration
+
+Use the composite action in [`action.yml`](action.yml) to generate a Markdown diagnostic artifact on demand — without checking out untrusted PR code. Copy [`examples/github-action.yml`](examples/github-action.yml) into `.github/workflows/` and replace `REPLACE_WITH_REVIEWED_COMMIT_SHA` with a reviewed commit SHA containing `action.yml`:
+
+```yaml
+name: Diagnose CI with FailMatrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: PR or workflow run URL in this repository
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Generate report
+        id: failmatrix
+        uses: Mohit-25-tech/FailMatrix@REPLACE_WITH_REVIEWED_COMMIT_SHA
+        with:
+          url: ${{ inputs.target }}
+          token: ${{ github.token }}
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failmatrix-report
+          path: ${{ steps.failmatrix.outputs.report-path }}
+          if-no-files-found: error
+          retention-days: 1
+```
+
+The action runs on Ubuntu, installs pinned `failmatrix==0.1.2` from PyPI in an isolated virtual environment, and sets `report-path` and `status` (`complete_for_collected_runs`, `incomplete`, or `error`). Supply a token authorized for the target repository — `github.token` is scoped to the repository running the workflow.
+
+## CLI Reference
+
+| Command | Purpose | Key Options | Availability & Docs |
+| --- | --- | --- | --- |
+| `failmatrix --version` / `version` | Show installed version | — | `v0.1.2` |
+| `failmatrix ingest <url>` | Collect evidence, group, attribute, and render a report | `--format {terminal,markdown,json}`, `--json`, `--anonymous`, `--omit-logs`*, `--save-history`*, `--allow-private-history`*, `--history-db PATH`* | `v0.1.2` (*`main`) |
+| `failmatrix history` | Query saved failures offline | `--db PATH`, `--repo OWNER/REPO`, `--category CAT`, `--since YYYY-MM-DD`, `--until YYYY-MM-DD`, `--format {terminal,json}` | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
+| `failmatrix history init` | Create or migrate local history database | `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
+| `failmatrix history status` | Inspect schema version without creating a DB | `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
+| `failmatrix history import-test-results <manifest>` | Import trusted explicit test outcomes for a saved job | `--trust-source`, `--allow-private-history`, `--db PATH` (before subcommand) | `main` · [`FLAKY.md`](docs/FLAKY.md) |
+| `failmatrix history prune` | Preview or delete dated records before a UTC date | `--before YYYY-MM-DD`, `--dry-run`, `--confirm`, `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
+| `failmatrix history forget [repo]` | Delete all history for one repository | `--repo-id ID`, `--confirm`, `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
+| `failmatrix flaky` | Detect flaky/recurring tests from trusted manifests offline | `--db PATH`, `--repo OWNER/REPO`, `--workflow PATH`, `--test ID`, `--since YYYY-MM-DD`, `--until YYYY-MM-DD`, `--format {terminal,json}` | `main` · [`FLAKY.md`](docs/FLAKY.md) |
+| `failmatrix compare` | Compare failure signatures across PRs online or offline | `--repo OWNER/REPO`, `--pr N` (repeatable), `--discover`, `--limit 2..10`, `--offline`, `--db PATH`, `--save-history`, `--allow-private-history`, `--anonymous`, `--since`, `--until`, `--format {terminal,markdown,json}` | `main` · [`COMPARISON.md`](docs/COMPARISON.md) |
+
+Run `failmatrix <command> --help` for full option descriptions.
+
+## Security and Limits
+
+### Privacy & Redaction
+- **Read-only GitHub access:** FailMatrix never posts comments, mutates checks, or writes to GitHub.
+- **Redirect isolation:** API credentials are stripped on redirects away from `api.github.com` and only trusted GitHub/Azure log storage hosts are followed for logs.
+- **Sanitization:** Strips ANSI/CSI/OSC escape sequences, bidi/format controls, and NUL bytes; redacts known token prefixes (`gh*_`, `github_pat_`, `xox*`, `AKIA`/`ASIA`, `sk_live_`/`sk_test_`, `AIza`, `npm_`, `hf_`, `eyJ` JWTs, `pypi-AgE*`, `glpat-*`), private keys, `Bearer`/`Basic` auth headers, cookies, URL userinfo, signed query parameters, and dirty secret dictionary keys.
+- **Safe local storage:** History omits raw logs, failure messages, traces, signed URLs, and credentials. Always review generated reports before sharing publicly — see [`SECURITY.md`](SECURITY.md) for responsible disclosure.
+
+### Resource Budgets & Evidence Limits
+
+| Budget / Limit | Value |
+| --- | --- |
+| Shared network deadline (PR + baseline / compare) | `180 s` |
+| HTTP request budget (PR / compare collection) | `300` requests (incl. retries) |
+| HTTP request budget (baseline reader) | `80` requests |
+| Single job / step log cap | `1 MiB` |
+| Combined PR / compare log budget | `10 MiB` |
+| Separate baseline log budget | `4 MiB` |
+| Reusable workflow verification chain | `10` files, `128 KiB` per file |
+| Additional diagnoses per job (`main`) | `16` (`diagnoses_limited` flag when capped) |
+| Cross-PR comparison (`main`) | `2–10` PRs, up to `10` attempts/run, `50,000` rows |
+| Test-result manifest (`main`) | `1 MiB`, `5,000` results per manifest |
+
+A verdict describes only collected evidence and cannot prove root cause. Partial, expired, missing, or unverifiable logs stay explicitly labeled `incomplete` or `inconclusive`.
+
+## Real-World Validation
+
+Observed on public GitHub Actions runs during release audits (live availability may change due to retention, permissions, or reruns). See [`docs/POST_RELEASE_AUDIT.md`](docs/POST_RELEASE_AUDIT.md) and [`docs/CASE_STUDIES.md`](docs/CASE_STUDIES.md) for details:
+
+| Public source | Observed result |
+| --- | --- |
+| [PyTorch workflow](https://github.com/pytorch/pytorch/actions/runs/50650811245) | 7 failed jobs grouped into 1 supported test failure; attribution inconclusive |
+| [JAX PR #43797](https://github.com/jax-ml/jax/pull/43797) | Surfaced volatile Bazel action counts splitting identical TPU failures (fixed in [#37](https://github.com/Mohit-25-tech/FailMatrix/issues/37) / #46) |
+| [XGBoost pre-commit](https://github.com/dmlc/xgboost/actions/runs/52066758910) | 1 failed job log downloaded with insufficient evidence for classification or grouping |
+| [Apache Arrow Python](https://github.com/apache/arrow/actions/runs/52344053763) | 1 failed job log classified as a test failure; remained ungrouped |
+| [Click workflow](https://github.com/pallets/click/actions/runs/48371594464) | 2 failed jobs formed 1 supported group in Markdown report, flagged incomplete |
+
+## Roadmap
+
+| Status | Highlights |
+| --- | --- |
+| **Published (`v0.1.2`)** | Foundation, read-only ingestion, classification, fingerprinting, grouping, base-branch attribution with local reusable workflow verification, Terminal/Markdown/JSON reports, redaction, GitHub Action, chunked-log EOF & step fallback, memory reductions |
+| **Merged on `main` (unreleased)** | Multi-failure `additional_diagnoses` (#98, #117), `--omit-logs` compact JSON (#103), fast-path CPU optimizations (#69), local SQLite failure history (#102, #115, #118), flaky-test detection (#123), cross-PR failure comparison (#124), expanded token redaction (#94, #96), runner/Sphinx/HTTP classification (#97), Bazel validation (#46, #122), baseline step-log parity (#95), preflight step fallback (#121), boolean metadata validation (#84) |
+| **Planned / Open** | [`pytest --tb=line` support (#104)](https://github.com/Mohit-25-tech/FailMatrix/issues/104), [Rust & ESLint classification (#109)](https://github.com/Mohit-25-tech/FailMatrix/issues/109), [pre-flight `--history-db` validation (#107)](https://github.com/Mohit-25-tech/FailMatrix/issues/107), [pytest parameter IDs with spaces (#55)](https://github.com/Mohit-25-tech/FailMatrix/issues/55), [shared collection budget scheduling (#27)](https://github.com/Mohit-25-tech/FailMatrix/issues/27), [`history/cli.py` test coverage (#111)](https://github.com/Mohit-25-tech/FailMatrix/issues/111) |
+
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for MVP scope and phase boundaries.
 
 ## Contributing
 
-From a checkout of `main`, run `uv sync --locked` and
-`uv run --locked failmatrix --help`. Follow the
-[contributor guide](CONTRIBUTING.md) for local checks and the
-[fork CI approval policy](docs/CI_APPROVAL.md).
+Contributions of all sizes are welcome! Start from [`CONTRIBUTING.md`](CONTRIBUTING.md) and review [`docs/CI_APPROVAL.md`](docs/CI_APPROVAL.md) for fork PR workflow approval:
 
-- Beginner: [Align matching-baseline reasons with their verdict](https://github.com/Mohit-25-tech/FailMatrix/issues/58).
-- Intermediate: [Preserve pytest IDs with spaces](https://github.com/Mohit-25-tech/FailMatrix/issues/55)
-  or [stabilize cross-platform fingerprints](https://github.com/Mohit-25-tech/FailMatrix/issues/56).
-- Share usage feedback in the [early user discussion](https://github.com/Mohit-25-tech/FailMatrix/discussions/24).
+```sh
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked coverage run -m pytest
+uv run --locked coverage report
+```
 
-FailMatrix is licensed under [Apache 2.0](LICENSE). If it helps you triage CI,
-consider starring the repository.
+- **Good first issues:** [Browse `good first issue`](https://github.com/Mohit-25-tech/FailMatrix/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) — e.g. [clarify `(downloaded)` baseline log reasons (#112)](https://github.com/Mohit-25-tech/FailMatrix/issues/112).
+- **Help wanted:** [Browse `help wanted`](https://github.com/Mohit-25-tech/FailMatrix/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
+- **Feedback & discussion:** [Early user discussion (#24)](https://github.com/Mohit-25-tech/FailMatrix/discussions/24).
+- **Release & audit docs:** [`CHANGELOG.md`](CHANGELOG.md) · [`docs/RELEASING.md`](docs/RELEASING.md) · [`docs/RELEASE_VALIDATION.md`](docs/RELEASE_VALIDATION.md) · [`docs/POST_RELEASE_AUDIT.md`](docs/POST_RELEASE_AUDIT.md).
+
+## Contributors & Community
+
+Thank you to everyone who has reported real-world CI edge cases, filed issues, reviewed PRs, and contributed code to FailMatrix.
+
+<p align="center">
+  <a href="https://github.com/Mohit-25-tech/FailMatrix/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=Mohit-25-tech/FailMatrix" alt="FailMatrix contributors" />
+  </a>
+</p>
+
+## License
+
+FailMatrix is licensed under the [Apache License 2.0](LICENSE). If FailMatrix saves you time triaging CI failures, consider giving the repository a star.

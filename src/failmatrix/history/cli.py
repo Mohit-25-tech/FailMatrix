@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """Offline history commands."""
 
 import json
@@ -9,6 +24,7 @@ import typer
 
 from failmatrix.history.models import HistoryError
 from failmatrix.history.storage import SQLiteStore
+from failmatrix.history.test_results import read_manifest
 
 app = typer.Typer(
     help="Query and manage saved CI history.", invoke_without_command=True
@@ -38,6 +54,11 @@ def report_error(error: HistoryError) -> None:
     raise typer.Exit(1)
 
 
+def _require_initialized(store: SQLiteStore) -> None:
+    if store.status() is None:
+        raise HistoryError("Run history init or ingest --save-history first.")
+
+
 @app.callback()
 def history(
     ctx: typer.Context,
@@ -65,8 +86,7 @@ def history(
     if start is not None and end is not None and start >= end:
         raise typer.BadParameter("--until must follow --since.")
     try:
-        if store.status() is None:
-            raise HistoryError("Run history init or ingest --save-history first.")
+        _require_initialized(store)
         rows = store.query(repo=repo, category=category, since=start, until=end)
     except HistoryError as error:
         report_error(error)
@@ -113,6 +133,33 @@ def status(ctx: typer.Context) -> None:
     )
 
 
+@app.command("import-test-results")
+def import_test_results(
+    ctx: typer.Context,
+    manifest: Annotated[Path, typer.Argument(help="Local JSON test-result manifest.")],
+    trust_source: Annotated[
+        bool,
+        typer.Option(
+            "--trust-source", help="Confirm this report's producer is trusted."
+        ),
+    ] = False,
+    allow_private_history: Annotated[
+        bool, typer.Option("--allow-private-history", help="Allow non-public results.")
+    ] = False,
+) -> None:
+    """Import explicit outcomes for a saved GitHub job."""
+    if not trust_source:
+        raise typer.BadParameter(
+            "Use --trust-source after verifying the report producer."
+        )
+    try:
+        data = read_manifest(manifest)
+        ctx.obj.import_test_results(data, allow_private=allow_private_history)
+    except HistoryError as error:
+        report_error(error)
+    typer.echo("Test results imported.")
+
+
 @app.command()
 def prune(
     ctx: typer.Context,
@@ -129,6 +176,7 @@ def prune(
         raise typer.BadParameter("--confirm conflicts with --dry-run.")
     cutoff = _date(before)
     try:
+        _require_initialized(ctx.obj)
         totals = ctx.obj.prune(cutoff, dry_run=not confirm)
     except HistoryError as error:
         report_error(error)
@@ -149,6 +197,7 @@ def forget(
     if not confirm:
         raise typer.BadParameter("Pass --confirm to delete repository history.")
     try:
+        _require_initialized(ctx.obj)
         count = (
             ctx.obj.forget_id(repo_id) if repo_id is not None else ctx.obj.forget(repo)
         )

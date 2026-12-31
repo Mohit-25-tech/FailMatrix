@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from dataclasses import asdict
 from pathlib import Path
 
@@ -302,3 +317,78 @@ def test_bazel_failures_group_by_target_and_outcome_without_action_counts():
     assert sorted(
         [item.job_id for item in group.occurrences] for group in report.groups
     ) == [[1, 2], [3], [4], [5, 6]]
+
+
+def test_bazel_external_repo_prefixes_and_invalid_lines():
+    summary = "INFO: Build completed, 1 test FAILED, 24240 total actions"
+    ext_timeout = f"FAIL: @repo//pkg:target (Timed out)\n{summary}"
+    run = workflow(
+        100,
+        [
+            failed_job(1, ext_timeout),
+            failed_job(2, ext_timeout.replace("24240", "24241")),
+            failed_job(3, f"FAIL: @@repo//pkg:target (Aborted)\n{summary}"),
+            failed_job(4, f"FAIL: @@repo//:root_target (Aborted)\n{summary}"),
+            failed_job(
+                5, f"FAIL: @@rules_python~0.31.0//pkg:target (Aborted)\n{summary}"
+            ),
+            failed_job(6, f"FAIL: @@repo+ext//pkg:target (Aborted)\n{summary}"),
+            failed_job(
+                7,
+                f"FAIL: @repo//pkg:target (Timed out)\nAssertionError: bad\n{summary}",
+            ),
+            failed_job(
+                8,
+                f"ERROR: //pkg:target (Aborted)\nAssertionError: bad\n{summary}",
+            ),
+            failed_job(
+                9,
+                f"ERROR: @repo//pkg:target (Aborted)\nAssertionError: bad\n{summary}",
+            ),
+            failed_job(10, f"FAIL: //pkg:target ( Timed out )\n{summary}"),
+            failed_job(11, f"FAIL: //pkg:target (   )\n{summary}"),
+            failed_job(12, f"FAIL: //pkg:target (\t)\n{summary}"),
+            failed_job(13, f"FAIL: //pkg:target ()\n{summary}"),
+            failed_job(14, "FAIL: //pkg:target (   )\nAssertionError: bad"),
+            failed_job(15, f"FAIL: //pkg:target (Timed out) extra\n{summary}"),
+            failed_job(16, f"ERROR: //pkg:target (Aborted)\n{summary}"),
+            failed_job(17, f"ERROR: @repo//pkg:target (Aborted)\n{summary}"),
+            failed_job(18, f"FAIL: @//pkg:target (Aborted)\n{summary}"),
+            failed_job(19, f"FAIL: @@//pkg:target (Aborted)\n{summary}"),
+            failed_job(20, f"FAIL: @@@repo//pkg:target (Aborted)\n{summary}"),
+            failed_job(21, f"FAIL: @repo/sub//pkg:target (Aborted)\n{summary}"),
+            failed_job(22, "FAIL: @repo//pkg: (Aborted)\nAssertionError: bad"),
+            failed_job(23, "ERROR: test_add (example.Class)"),
+        ],
+    )
+    report, _ = group_failures(evidence(run))
+    assert [item.occurrence.job_id for item in report.ungrouped] == list(range(11, 24))
+    assert all(item.reason == "insufficient_evidence" for item in report.ungrouped)
+    assert sorted(
+        [item.job_id for item in group.occurrences] for group in report.groups
+    ) == [[1, 2], [3], [4], [5], [6], [7], [8], [9], [10]]
+    by_first_job = {group.occurrences[0].job_id: group for group in report.groups}
+    assert by_first_job[1].category == "timeout"
+    assert by_first_job[10].category == "timeout"
+    for job_id in (3, 4, 5, 6, 7, 8, 9):
+        assert by_first_job[job_id].category == "test"
+
+
+def test_bare_pytest_error_summaries_stay_ungrouped():
+    run = workflow(
+        100,
+        [
+            failed_job(1, "ERROR tests/test_cart.py::test_checkout"),
+            failed_job(2, "ERROR [0.12s] tests/test_cart.py::test_checkout"),
+            failed_job(
+                3,
+                "ERROR tests/test_cart.py::test_checkout - fixture 'db' not found",
+            ),
+        ],
+    )
+    report, _ = group_failures(evidence(run))
+    assert [item.occurrence.job_id for item in report.ungrouped] == [1, 2]
+    assert all(item.reason == "insufficient_evidence" for item in report.ungrouped)
+    assert sorted(
+        [item.job_id for item in group.occurrences] for group in report.groups
+    ) == [[3]]

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">FailMatrix</title>
+  <desc id="desc">FailMatrix: Local, read-only GitHub Actions CI failure diagnostics with deterministic fingerprinting, regression attribution, history, flaky-test detection, and cross-PR comparison.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D1D" />
+      <stop offset="52%" stop-color="#131937" />
+      <stop offset="100%" stop-color="#281642" />
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="18%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#4F46E5" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="84%" cy="55%" r="45%">
+      <stop offset="0%" stop-color="#9333EA" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#9333EA" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="50%" stop-color="#818CF8" />
+      <stop offset="100%" stop-color="#C084FC" />
+    </linearGradient>
+    <linearGradient id="nodeLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#C084FC" stop-opacity="0.85" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="300" rx="16" fill="url(#bg)" />
+  <rect width="1200" height="300" rx="16" fill="url(#glowLeft)" />
+  <rect width="1200" height="300" rx="16" fill="url(#glowRight)" />
+  <rect x="0.75" y="0.75" width="1198.5" height="298.5" rx="15.25" fill="none" stroke="#6366F1" stroke-opacity="0.32" stroke-width="1.5" />
+
+  <!-- Subtle matrix grid on right side -->
+  <g stroke="#818CF8" stroke-opacity="0.14" stroke-width="1">
+    <line x1="800" y1="48" x2="800" y2="252" />
+    <line x1="868" y1="48" x2="868" y2="252" />
+    <line x1="936" y1="48" x2="936" y2="252" />
+    <line x1="1004" y1="48" x2="1004" y2="252" />
+    <line x1="1072" y1="48" x2="1072" y2="252" />
+    <line x1="1140" y1="48" x2="1140" y2="252" />
+    <line x1="772" y1="68" x2="1156" y2="68" />
+    <line x1="772" y1="118" x2="1156" y2="118" />
+    <line x1="772" y1="168" x2="1156" y2="168" />
+    <line x1="772" y1="218" x2="1156" y2="218" />
+  </g>
+
+  <!-- Abstract failure-grouping convergence graph -->
+  <g fill="none" stroke="url(#nodeLine)" stroke-width="2" stroke-linecap="round">
+    <path d="M 800 68 C 845 68, 865 118, 936 118" />
+    <path d="M 800 118 L 936 118" />
+    <path d="M 800 168 C 845 168, 865 118, 936 118" />
+    <path d="M 800 218 L 936 218" />
+    <path d="M 936 118 L 1072 118" />
+    <path d="M 936 218 C 990 218, 1015 168, 1072 168" />
+  </g>
+
+  <!-- Matrix cells & nodes -->
+  <g>
+    <rect x="786" y="54" width="28" height="28" rx="6" fill="#1E293B" stroke="#60A5FA" stroke-width="1.5" />
+    <rect x="786" y="104" width="28" height="28" rx="6" fill="#1E293B" stroke="#818CF8" stroke-width="1.5" />
+    <rect x="786" y="154" width="28" height="28" rx="6" fill="#1E293B" stroke="#818CF8" stroke-width="1.5" />
+    <rect x="786" y="204" width="28" height="28" rx="6" fill="#1E293B" stroke="#A855F7" stroke-width="1.5" />
+
+    <circle cx="800" cy="68" r="4" fill="#60A5FA" />
+    <circle cx="800" cy="118" r="4" fill="#818CF8" />
+    <circle cx="800" cy="168" r="4" fill="#818CF8" />
+    <circle cx="800" cy="218" r="4" fill="#C084FC" />
+
+    <!-- Grouped fingerprint nodes -->
+    <rect x="912" y="98" width="48" height="40" rx="10" fill="#312E81" stroke="#818CF8" stroke-width="2" />
+    <rect x="912" y="198" width="48" height="40" rx="10" fill="#3B0764" stroke="#C084FC" stroke-width="2" />
+    <text x="936" y="123" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#E0E7FF">3x</text>
+    <text x="936" y="223" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#F3E8FF">1x</text>
+
+    <!-- Verdict pills -->
+    <rect x="1044" y="102" width="96" height="32" rx="16" fill="#1E1B4B" stroke="#60A5FA" stroke-width="1.5" />
+    <text x="1092" y="122" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#93C5FD">GROUPED</text>
+    <rect x="1044" y="152" width="96" height="32" rx="16" fill="#2E1065" stroke="#C084FC" stroke-width="1.5" />
+    <text x="1092" y="172" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#E9D5FF">VERDICT</text>
+  </g>
+
+  <!-- Brand mark + Wordmark -->
+  <g transform="translate(64, 72)">
+    <rect x="0" y="0" width="50" height="50" rx="12" fill="#1E1B4B" stroke="url(#accent)" stroke-width="2" />
+    <rect x="12" y="12" width="10" height="10" rx="2.5" fill="#60A5FA" />
+    <rect x="28" y="12" width="10" height="10" rx="2.5" fill="#818CF8" fill-opacity="0.7" />
+    <rect x="12" y="28" width="10" height="10" rx="2.5" fill="#A855F7" fill-opacity="0.7" />
+    <rect x="28" y="28" width="10" height="10" rx="2.5" fill="#C084FC" />
+
+    <text x="68" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8" fill="#F8FAFC">Fail<tspan fill="url(#accent)">Matrix</tspan></text>
+  </g>
+
+  <!-- Tagline & sub-caption -->
+  <text x="64" y="172" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="500" fill="#CBD5E1">Turn noisy GitHub Actions failures into</text>
+  <text x="64" y="203" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#E2E8F0">grouped, evidence-backed verdicts.</text>
+
+  <rect x="64" y="228" width="76" height="3" rx="1.5" fill="url(#accent)" />
+  <text x="156" y="234" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94A3B8">Local-first  ·  Read-only GitHub API  ·  Deterministic  ·  No LLM required</text>
+</svg>

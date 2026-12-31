@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "repository_id": 123456789,
+  "workflow_id": 7654321,
+  "run_id": 21098765432,
+  "attempt": 1,
+  "job_id": 61234567890,
+  "head_sha": "4f3c2b1a09876543210fedcba1234567890abcde",
+  "step_number": 4,
+  "context": {
+    "runner_image": "ubuntu-24.04/20261201.1",
+    "toolchain": "CPython 3.11.18",
+    "dependency_digest": "da98a4a19dfd704b979d069485ccc71b0fe4ec578da9c349697fc114e4086e9a",
+    "selector": "pytest tests/test_cart.py"
+  },
+  "complete": false,
+  "results": [
+    {
+      "test_id": "tests/test_cart.py::test_add[express delivery]",
+      "outcome": "failed"
+    },
+    {
+      "test_id": "tests/test_cart.py::test_add[standard delivery]",
+      "outcome": "passed"
+    }
+  ]
+}

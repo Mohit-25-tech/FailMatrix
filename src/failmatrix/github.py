@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """Read-only GitHub Actions evidence collection."""
 
 import base64
@@ -230,6 +245,18 @@ class GitHubClient:
         reader._limits = self._limits
         return reader
 
+    def comparison_limit(self) -> str | None:
+        if self._limits.rate_limit_message:
+            return self._limits.rate_limit_message
+        if self.comparison_expired():
+            return "GitHub collection time limit reached."
+        if self._request_budget is not None and self._request_budget <= 0:
+            return "GitHub request budget exhausted."
+        return None
+
+    def comparison_expired(self) -> bool:
+        return time.monotonic() >= self._limits.deadline
+
     def _send(self, url: httpx.URL, headers: dict[str, str]) -> httpx.Response:
         for retry in range(3):
             if self._limits.rate_limit_message is not None:
@@ -357,7 +384,7 @@ class GitHubClient:
             yield from response.iter_raw()
 
     def _page(
-        self, url: httpx.URL, *, limit: int | None = None
+        self, url: httpx.URL, *, limit: int | None = None, array_key: str | None = None
     ) -> tuple[dict[str, Any], httpx.URL | None]:
         limit = MAX_METADATA_BYTES if limit is None else limit
         deadline = min(time.monotonic() + 30, self._limits.deadline)
@@ -380,6 +407,8 @@ class GitHubClient:
                 data.extend(chunk)
             try:
                 payload = json.loads(data)
+                if array_key is not None and isinstance(payload, list):
+                    payload = {array_key: payload}
                 if not isinstance(payload, dict):
                     raise ValueError
                 payload = self._redactor.data(payload)
@@ -396,6 +425,81 @@ class GitHubClient:
 
     def repository_metadata(self, target: Target) -> dict[str, Any]:
         return self._get(f"/repos/{target.repository}")
+
+    def pull_requests(self, repository: str, limit: int) -> list[int]:
+        url = API.join(f"/repos/{repository}/pulls").copy_merge_params(
+            {"state": "all", "sort": "updated", "direction": "desc", "per_page": limit}
+        )
+        payload, _ = self._page(url, array_key="pulls")
+        numbers = [item.get("number") for item in self._items(payload, "pulls")]
+        if any(not is_int(number) or number <= 0 for number in numbers):
+            raise GitHubError("GitHub returned invalid pull request numbers.")
+        return list(dict.fromkeys(number for number in numbers if is_int(number)))[
+            :limit
+        ]
+
+    def pull_request(self, target: Target) -> dict[str, Any]:
+        return self._get(f"/repos/{target.repository}/pulls/{target.number}")
+
+    def comparison_runs(self, evidence: Evidence) -> list[Run]:
+        return [
+            Run(item, [])
+            for item in self._pr_runs(
+                f"/repos/{evidence.target.repository}",
+                evidence.pull_request or {},
+                evidence,
+            )
+        ]
+
+    def comparison_attempts(
+        self, target: Target, run: Run, notes: list[str]
+    ) -> Iterator[tuple[Attempt, bool]]:
+        latest = run.metadata.get("run_attempt")
+        run_id = run.metadata.get("id")
+        if (
+            not is_int(run_id)
+            or not 0 < run_id < 2**63
+            or not is_int(latest)
+            or not 0 < latest < 10**9
+        ):
+            raise GitHubError("GitHub returned invalid workflow attempt metadata.")
+        if latest > 10:
+            notes.append("Only the ten latest attempts were considered.")
+        for number in range(latest, max(0, latest - 10), -1):
+            path = f"/repos/{target.repository}/actions/runs/{run_id}/attempts/{number}"
+            metadata = run.metadata if number == latest else self._get(path)
+            jobs: list[Job] = []
+            before = len(notes)
+            try:
+                jobs.extend(
+                    Job(item) for item in self._list(f"{path}/jobs", "jobs", notes)
+                )
+            except GitHubError as error:
+                notes.append(f"Run {run_id} attempt {number}: {error}")
+                yield Attempt(number, metadata, jobs), False
+                if error.partial:
+                    return
+            else:
+                yield Attempt(number, metadata, jobs), len(notes) == before
+
+    def comparison_log(
+        self, target: Target, job: Job, remaining: int, notes: list[str]
+    ) -> int:
+        if (limit := self.comparison_limit()) is not None:
+            if limit not in notes:
+                notes.append(limit)
+            job.log_status = "unavailable"
+            return 0
+        try:
+            raw, job.log_status, size = self._job_log(
+                f"/repos/{target.repository}", job, remaining, notes
+            )
+        except GitHubError as error:
+            notes.append(f"Job {job.metadata['id']}: {error}")
+            job.log_status = "unavailable"
+            return error.downloaded_log_bytes
+        job.log = self.log_text(raw, job.log_status)
+        return size
 
     @staticmethod
     def _items(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
@@ -590,16 +694,22 @@ class GitHubClient:
                     f"{path}/steps/{failed_steps[0]}/logs", step_limit, step=True
                 )
             except GitHubError as error:
-                if status == "use_failed_step":
-                    if error.status not in {400, 403, 404, 410}:
-                        raise
-                    raw, status = self._log(f"{path}/logs", job_limit)
-                    return raw, status, len(raw)
-                if error.partial:
+                if status == "use_failed_step" and (
+                    self._limits.rate_limit_message is not None
+                    or not (error.partial or error.status in {400, 403, 404, 410, 422})
+                ):
+                    raise
+                if error.partial or (
+                    status == "use_failed_step" and error.status == 422
+                ):
                     notes.append(
                         f"Job {job.metadata['id']} failed-step log: "
                         f"{self._redactor.text(str(error))}"
                     )
+                if status == "use_failed_step":
+                    # Preflight skipped the job body; retry within the original cap.
+                    raw, status = self._log(f"{path}/logs", job_limit)
+                    return raw, status, len(raw)
                 return raw, status, downloaded
             downloaded += len(step_raw)
             usable = (step_status == "downloaded" and bool(step_raw)) or (

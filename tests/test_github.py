@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 from contextlib import contextmanager
 from urllib.parse import parse_qs
 
@@ -331,6 +346,89 @@ def test_preflight_retries_job_with_remaining_bytes(monkeypatch, failure, step_b
     assert downloaded == step_bytes + len(raw)
     if failure in {"timed_out", "interrupted"}:
         assert failure.replace("_", " ") in notes[0]
+
+
+@pytest.mark.parametrize(
+    ("step_code", "expected_note"),
+    [(422, "HTTP 422"), (503, "HTTP 503"), (429, "rate limit")],
+)
+def test_preflight_recoverable_step_error_retries_bounded_job_log(
+    monkeypatch, step_code, expected_note
+):
+    monkeypatch.setattr(github, "MAX_LOG_BYTES", 10)
+    monkeypatch.setattr(github.time, "sleep", lambda _: None)
+    job_path = f"{ROOT}/actions/jobs/20"
+    job_requests = 0
+    step_requests = 0
+    storage_requests = 0
+    body = b"first line\nsecond line\n"
+
+    def handler(request):
+        nonlocal job_requests, step_requests, storage_requests
+        if request.url.host == "log.blob.core.windows.net":
+            storage_requests += 1
+            assert "authorization" not in request.headers
+            return httpx.Response(429, text="private response body")
+        if request.url.path == f"{job_path}/logs":
+            job_requests += 1
+            return httpx.Response(200, content=body)
+        assert request.url.path == f"{job_path}/steps/2/logs"
+        step_requests += 1
+        if step_code == 429:
+            return httpx.Response(
+                302,
+                headers={"Location": "https://log.blob.core.windows.net/step-log"},
+            )
+        return httpx.Response(step_code, text="private response body")
+
+    item = github.Job({**job(), "steps": [{"number": 2, "conclusion": "failure"}]})
+    notes = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        raw, status, downloaded = GitHubClient(client, "local-token")._job_log(
+            ROOT, item, 8, notes
+        )
+    assert (raw, status, downloaded) == (body[:8], "truncated", 8)
+    assert item.log_scope == "job"
+    assert job_requests == 2
+    assert step_requests == (3 if step_code == 503 else 1)
+    assert storage_requests == (1 if step_code == 429 else 0)
+    assert len(notes) == 1
+    assert "Job 20 failed-step log:" in notes[0]
+    assert expected_note in notes[0]
+    assert "private response body" not in notes[0]
+    assert "local-token" not in notes[0]
+
+
+@pytest.mark.parametrize(
+    ("step_code", "headers", "expected_error"),
+    [
+        (401, {}, "rejected authentication"),
+        (429, {}, "rate limit"),
+        (403, {"X-RateLimit-Remaining": "0"}, "rate limit"),
+    ],
+)
+def test_preflight_fatal_step_error_does_not_retry_job_log(
+    monkeypatch, step_code, headers, expected_error
+):
+    monkeypatch.setattr(github, "MAX_LOG_BYTES", 5)
+    paths = []
+    job_path = f"{ROOT}/actions/jobs/20"
+
+    def handler(request):
+        paths.append(request.url.path)
+        if request.url.path == f"{job_path}/logs":
+            return httpx.Response(200, content=b"oversized")
+        assert request.url.path == f"{job_path}/steps/2/logs"
+        return httpx.Response(step_code, headers=headers)
+
+    item = github.Job({**job(), "steps": [{"number": 2, "conclusion": "failure"}]})
+    notes = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(GitHubError, match=expected_error) as error:
+            GitHubClient(client, "local-token")._job_log(ROOT, item, 5, notes)
+    assert paths == [f"{job_path}/logs", f"{job_path}/steps/2/logs"]
+    assert error.value.downloaded_log_bytes == 0
+    assert notes == []
 
 
 @pytest.mark.parametrize(
@@ -1066,7 +1164,7 @@ def test_binary_log_at_cap_returns_unsupported_content(monkeypatch):
         assert client.log_text(raw, status) == ""
 
 
-def test_step_fallback_skips_when_total_budget_exhausted_and_propagates_422(
+def test_step_fallback_skips_when_total_budget_exhausted_and_recovers_422(
     monkeypatch,
 ):
     monkeypatch.setattr(github, "MAX_LOG_BYTES", 5)
@@ -1091,17 +1189,17 @@ def test_step_fallback_skips_when_total_budget_exhausted_and_propagates_422(
     assert step_called is False
     assert evidence.runs[0].attempts[0].jobs[0].log_status == "truncated"
 
-    # Intentionally pins current `_job_log` propagation for non-fallback statuses (422).
     monkeypatch.setattr(github, "MAX_TOTAL_LOG_BYTES", 50)
-    with pytest.raises(GitHubError, match="HTTP 422"):
-        collect(
-            single_failed_step_handler(
-                lambda _: httpx.Response(
-                    200, headers={"Content-Length": "100"}, content=b"too big"
-                ),
-                lambda _: httpx.Response(422),
-            )
+    evidence = collect(
+        single_failed_step_handler(
+            lambda _: httpx.Response(200, content=b"a\nb\nc\n"),
+            lambda _: httpx.Response(422),
         )
+    )
+    item = evidence.runs[0].attempts[0].jobs[0]
+    assert (item.log_status, item.log_scope, item.log) == ("truncated", "job", "a\nb\n")
+    assert len(evidence.notes) == 1
+    assert "Job 20 failed-step log: GitHub returned HTTP 422." in evidence.notes[0]
 
 
 @pytest.mark.parametrize(

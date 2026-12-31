@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """Command-line entry point for FailMatrix."""
 
 import json
@@ -9,6 +24,8 @@ import httpx
 import typer
 
 from failmatrix.attribution import attribute_failures
+from failmatrix.comparison_cli import compare
+from failmatrix.flaky_cli import flaky
 from failmatrix.github import GitHubClient, GitHubError, github_token, parse_target
 from failmatrix.grouping import group_failures
 from failmatrix.history.cli import app as history_app
@@ -25,6 +42,8 @@ app = typer.Typer(
     pretty_exceptions_show_locals=False,
 )
 app.add_typer(history_app, name="history")
+app.command()(flaky)
+app.command()(compare)
 
 
 def _version_flag(enabled: bool) -> None:

@@ -1,3 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 import json
 import sqlite3
 import subprocess
@@ -210,7 +225,7 @@ def test_corruption_foreign_schema_and_failed_migration(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "files", lambda _: tmp_path)
     with pytest.raises(HistoryError, match="unavailable or invalid"):
         store.initialize()
-    assert select(path, "PRAGMA user_version") == [(1,)]
+    assert select(path, "PRAGMA user_version") == [(len(storage._MIGRATIONS) - 1,)]
     assert not select(
         path, "SELECT name FROM sqlite_master WHERE name='should_rollback'"
     )
@@ -287,6 +302,26 @@ def test_conflicting_revision_rolls_back_batch_and_backup_restores(tmp_path):
             source.backup(destination)
     assert SQLiteStore(backup).query() == store.query()
     assert not select(backup, "PRAGMA foreign_key_check")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--repo", REPO.slug],
+        ["prune", "--before", "2027-01-01", "--dry-run"],
+        ["prune", "--before", "2027-01-01", "--confirm"],
+        ["forget", REPO.slug, "--confirm"],
+        ["forget", "--repo-id", "123", "--confirm"],
+    ],
+)
+def test_cli_missing_history_reports_initialization_hint(tmp_path, args):
+    path = tmp_path / "missing.sqlite"
+    result = CliRunner().invoke(cli.app, ["history", "--db", str(path), *args])
+    assert result.exit_code == 1
+    assert result.stderr == (
+        "History: Run history init or ingest --save-history first.\n"
+    )
+    assert not path.exists()
 
 
 def test_cli_routes_filters_and_subcommands_without_implicit_storage(

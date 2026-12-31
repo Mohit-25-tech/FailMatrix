@@ -1,10 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Mohit Nirmal and FailMatrix contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """Read job-level reusable workflow references as data."""
 
 import re
+from collections.abc import Callable
 
 import yaml
 from yaml.events import AliasEvent, CollectionEndEvent, CollectionStartEvent
 from yaml.nodes import MappingNode, Node, ScalarNode
+
+from failmatrix.github import WorkflowFile
 
 _LOCAL_CALL = re.compile(r"\./(\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml)")
 _MAP_TAG = "tag:yaml.org,2002:map"
@@ -62,3 +80,28 @@ def local_workflow_calls(text: str) -> tuple[str, ...]:
             )
         calls[match[1]] = None
     return tuple(calls)
+
+
+def workflow_chain(
+    path: str, read: Callable[[str], WorkflowFile], limit: int = 10
+) -> tuple[tuple[str, str], ...]:
+    """Read immutable caller and local callee blobs without evaluating workflow code."""
+    active: set[str] = set()
+    verified: dict[str, str] = {}
+
+    def visit(name: str) -> None:
+        if name in active:
+            raise ValueError("Local reusable workflows contain a cycle.")
+        if name in verified:
+            return
+        if len(active) + len(verified) >= limit:
+            raise ValueError("Workflow verification exceeded the file limit.")
+        active.add(name)
+        file = read(name)
+        for callee in local_workflow_calls(file.text):
+            visit(callee)
+        active.remove(name)
+        verified[name] = file.sha
+
+    visit(path)
+    return tuple(sorted(verified.items()))

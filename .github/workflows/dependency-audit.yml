@@ -1,0 +1,39 @@
+name: Dependency vulnerability audit
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  osv-scan:
+    name: Advisory lockfile scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download checksum-verified osv-scanner
+        run: |
+          bin="$RUNNER_TEMP/osv-scanner"
+          curl -fsSL --retry 3 -o "$bin" \
+            https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $bin" | sha256sum -c -
+          chmod +x "$bin"
+      - name: Scan uv.lock for known vulnerabilities (advisory)
+        run: |
+          "$RUNNER_TEMP/osv-scanner" scan source --lockfile uv.lock --format markdown >> "$GITHUB_STEP_SUMMARY" || {
+            code=$?
+            echo "osv-scanner exited with status $code (non-blocking advisory)." >> "$GITHUB_STEP_SUMMARY"
+            exit "$code"
+          }
