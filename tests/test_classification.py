@@ -22,6 +22,39 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_maven_java_error_classifies_as_build_with_stable_fingerprint():
+    summary = (
+        "[ERROR] Failed to execute goal "
+        "org.apache.maven.plugins:maven-compiler-plugin:3.11.0:compile"
+        + chr(10)
+    )
+    first = classify_log(
+        summary
+        + "[ERROR] /home/runner/work/app/app/src/App.java:[12,5] "
+        "error: cannot find symbol" + chr(10),
+        "downloaded",
+    )
+    shifted = classify_log(
+        summary
+        + "[ERROR] /home/runner/work/other/other/src/App.java:[99,1] "
+        "error: cannot find symbol" + chr(10),
+        "downloaded",
+    )
+    assert first.category == "build"
+    assert first.fingerprint
+    assert first.fingerprint == shifted.fingerprint
+
+
+def test_maven_summary_only_is_not_build():
+    summary_only = classify_log(
+        "[ERROR] Failed to execute goal "
+        "org.apache.maven.plugins:maven-compiler-plugin:3.11.0:compile"
+        + chr(10),
+        "downloaded",
+    )
+    assert summary_only.category != "build"
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")
