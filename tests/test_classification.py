@@ -1360,3 +1360,43 @@ def test_cargo_new_stdout_heading_clears_previous_doctest_context(heading):
 def test_cargo_doctest_long_malformed_label_does_not_backtrack():
     log = "---- " + "src/lib.rs - " * 10000 + "impl Trait (line x) stdout ----"
     assert classify_log(log, "downloaded").category is None
+
+
+@pytest.mark.parametrize(
+    ("line", "category"),
+    [
+        (
+            "ERROR tests/test_import.py - "
+            "ModuleNotFoundError: No module named 'missing_pkg'",
+            "dependency",
+        ),
+        (
+            "ERROR [0.12s] tests/test_import.py - "
+            "ModuleNotFoundError: No module named 'missing_pkg'",
+            "dependency",
+        ),
+        (
+            "ERROR tests/test_import.py - ImportError: cannot import name 'demo'",
+            "unknown",
+        ),
+    ],
+)
+def test_pytest_collection_error_preserves_exception_type(line, category):
+    result = classify_log(f"{line}\n", "downloaded")
+    assert result.category == category
+    assert result.primary_test_id is None
+    assert result.test_ids == ()
+    assert result.exception_type == line.split(" - ", 1)[1].split(":", 1)[0]
+
+
+def test_pytest_collection_error_grouping_is_unchanged():
+    log = (
+        "ERROR tests/test_import.py - "
+        "ModuleNotFoundError: No module named 'missing_pkg'\n"
+        "ERROR tests/test_other.py - "
+        "ModuleNotFoundError: No module named 'missing_pkg'\n"
+    )
+    result = classify_log(log, "downloaded")
+    assert result.category == "dependency"
+    assert result.exception_type == "ModuleNotFoundError"
+    assert result.primary_test_id is None

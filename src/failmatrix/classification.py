@@ -37,6 +37,9 @@ _PYTEST_PREFIX = re.compile(
     r"^(?:FAILED CONSISTENTLY:\s+|(?:FAILED|ERROR)\s+(?:\[\d+(?:\.\d+)?s\]\s+)?)"
     r"(\S+?::[^\s\[\]]+)"
 )
+_PYTEST_COLLECTION_ERROR = re.compile(
+    r"^ERROR\s+(?:\[\d+(?:\.\d+)?s\]\s+)?\S+\.py\s+-\s+(?P<exception>.+)$"
+)
 _PYTEST_SEPARATOR = re.compile(r"\s+-\s+")
 _UNDERSCORES = re.compile(r"^_+\s+((?:test_|Test)\S.*?)\s+_+$")
 _PYTEST_COLLECTION = re.compile(r"^_+\s+ERROR collecting .+\s+_+$")
@@ -720,6 +723,13 @@ def classify_log(
             special_category = "build"
             special_message = line
         summary = _pytest_summary(line)
+        collection_exception: str | None = None
+        if summary is None:
+            collection_error = _PYTEST_COLLECTION_ERROR.match(line)
+            if collection_error is not None:
+                matched_exception = _EXCEPTION.match(collection_error["exception"])
+                if matched_exception is not None:
+                    collection_exception = matched_exception["type"]
         if line.startswith("FAILED CONSISTENTLY:"):
             if summary and summary[1] is None and ".py::" in summary[0]:
                 if summary[0] not in confirmed_ids:
@@ -854,7 +864,7 @@ def classify_log(
             category,
             message,
             step,
-            exception["type"] if exception else None,
+            exception["type"] if exception else collection_exception,
             special_test
             if special_category
             else (None if import_mismatch else test_id),
