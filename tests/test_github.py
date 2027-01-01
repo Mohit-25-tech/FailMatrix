@@ -95,6 +95,34 @@ def test_rejects_invalid_target_without_echoing_it(url):
     assert url not in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("options", "expected_state"),
+    [({}, "all"), ({"state": "open"}, "open"), ({"state": "closed"}, "closed")],
+)
+def test_pull_requests_filters_by_state(options, expected_state):
+    def handler(request):
+        assert request.method == "GET" and request.url.path == f"{ROOT}/pulls"
+        assert dict(request.url.params) == {
+            "state": expected_state,
+            "sort": "updated",
+            "direction": "desc",
+            "per_page": "2",
+        }
+        return response([{"number": 2}, {"number": 1}])
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert GitHubClient(client).pull_requests("org/repo", 2, **options) == [2, 1]
+
+
+def test_pull_requests_rejects_invalid_state_before_request():
+    def unexpected_request(request):
+        pytest.fail("Invalid state should fail before sending a request")
+
+    with httpx.Client(transport=httpx.MockTransport(unexpected_request)) as client:
+        with pytest.raises(GitHubError, match="state"):
+            GitHubClient(client).pull_requests("org/repo", 2, state="merged")
+
+
 def test_fork_pr_discovers_current_head_and_merge_runs_across_pages():
     pr = {
         "number": 12,

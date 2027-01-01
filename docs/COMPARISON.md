@@ -3,13 +3,22 @@
 ```sh
 failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --format markdown
 failmatrix compare --repo OWNER/REPO --discover --limit 5 --format json
+failmatrix compare --repo OWNER/REPO --discover --state open --limit 5
+failmatrix compare --repo OWNER/REPO --discover --state closed
 failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --save-history
 failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --offline
 ```
 
 Explicit comparison uses the current head and base revisions of two to ten
-PRs. Discovery selects up to ten recently updated PRs, including closed PRs.
+PRs. Online discovery selects the most recently updated PRs (five by default,
+up to ten with `--limit`). Use `--state open` for open PRs or `--state closed`
+for closed PRs, including merged ones. GitHub filters by state before applying
+the limit. The default, `--state all`, includes both open and closed PRs.
+
+`--state` requires `--discover` and cannot be combined with `--pr` or `--offline`.
 Offline discovery selects the latest locally observed revisions, one per PR.
+The state filter changes only PR selection and leaves the JSON schema at v1.
+
 `--since` and `--until` filter findings by UTC job start date, inclusive and
 exclusive respectively. Undated observations are excluded by a date filter.
 The inventory summary still describes the selected revisions.

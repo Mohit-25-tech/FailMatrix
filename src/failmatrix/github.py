@@ -427,9 +427,13 @@ class GitHubClient:
     def repository_metadata(self, target: Target) -> dict[str, Any]:
         return self._get(f"/repos/{target.repository}")
 
-    def pull_requests(self, repository: str, limit: int) -> list[int]:
+    def pull_requests(
+        self, repository: str, limit: int, state: str = "all"
+    ) -> list[int]:
+        if state not in {"open", "closed", "all"}:
+            raise GitHubError("Pull request state must be open, closed, or all.")
         url = API.join(f"/repos/{repository}/pulls").copy_merge_params(
-            {"state": "all", "sort": "updated", "direction": "desc", "per_page": limit}
+            {"state": state, "sort": "updated", "direction": "desc", "per_page": limit}
         )
         payload, _ = self._page(url, array_key="pulls")
         numbers = [item.get("number") for item in self._items(payload, "pulls")]
