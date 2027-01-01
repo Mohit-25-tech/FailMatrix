@@ -22,6 +22,32 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_dotnet_cs_error_classifies_as_build_with_stable_fingerprint():
+    first = classify_log(
+        "src/Program.cs(14,9): error CS0103: "
+        "The name 'foo' does not exist in the current context" + chr(10),
+        "downloaded",
+    )
+    shifted = classify_log(
+        "src/Program.cs(99,1): error CS0103: "
+        "The name 'foo' does not exist in the current context" + chr(10),
+        "downloaded",
+    )
+    assert first.category == "build"
+    assert first.fingerprint
+    assert first.fingerprint == shifted.fingerprint
+
+
+def test_dotnet_cs_warning_is_not_build():
+    warning = classify_log(
+        "src/Program.cs(14,9): warning CS0219: "
+        "The variable 'foo' is assigned but its value is never used"
+        + chr(10),
+        "downloaded",
+    )
+    assert warning.category != "build"
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")

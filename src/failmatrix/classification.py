@@ -160,7 +160,7 @@ _RULES = tuple(
         ),
         (
             "build",
-            r"fatal error:|compilation (?:failed|terminated)|undefined reference"
+            r"fatal error:|error CS\d{4}:|compilation (?:failed|terminated)|undefined reference"
             r"|linker command failed|failed to build|could not compile|\bSyntaxError\b"
             r"|\berror(?:\[[A-Z]\d+\])?:.+(?:expected |cannot compile|undeclared)"
             r"|^[\w./\\-]+\.(?:c|cc|cpp|rs|go|java):\d+(?::\d+)?:\s+error:",
