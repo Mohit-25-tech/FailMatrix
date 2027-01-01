@@ -628,3 +628,56 @@ def test_duplicate_samples_in_one_attempt_are_excluded():
     assert result["failure_frequency"] is None
     assert result["verdict"] == "insufficient_evidence"
     assert result["evidence"] == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "markdown", "expected"),
+    [
+        ("tests/a.py::test_\x1b[31mred\x1b[0m", False, "tests/a.py::test_red"),
+        ("tests/a.py::test_\x1b[31mred\x1b[0m", True, "`tests/a.py::test_red`"),
+        ("tests/a.py::test_\u202ebad", False, "tests/a.py::test_bad"),
+        ("tests/a.py::test_\u202ebad", True, "`tests/a.py::test_bad`"),
+        ("tests/a.py::test_\x07bell", False, "tests/a.py::test_bell"),
+        ("tests/a.py::test_id[a  b]", False, "tests/a.py::test_id[a  b]"),
+        ("tests/a.py::test_id[a  b]", True, "`tests/a.py::test_id[a  b]`"),
+        ("tests/a.py::test_id[`val`]", False, "tests/a.py::test_id[`val`]"),
+        ("tests/a.py::test_id[`val`]", True, "``tests/a.py::test_id[`val`]``"),
+    ],
+)
+def test_render_test_id_sanitizes_ansi_and_invisible_chars(raw, markdown, expected):
+    from failmatrix.flaky_cli import _render_test_id
+
+    assert _render_test_id(raw, markdown=markdown) == expected
+
+
+@pytest.mark.parametrize("output_format", ["terminal", "markdown"])
+def test_flaky_cli_strips_ansi_and_bidi_from_rendered_test_ids(
+    flaky_store, monkeypatch, output_format
+):
+    from failmatrix import flaky_cli
+
+    dirty_id = "tests/a.py::test_\x1b[31mred\x1b[0m_\u202ebad"
+    monkeypatch.setattr(
+        flaky_cli,
+        "detect",
+        lambda _rows: [
+            {
+                "repository": REPO.slug,
+                "test_id": dirty_id,
+                "verdict": "recurring_failure",
+                "confidence": "low",
+                "verified_passes": 0,
+                "verified_failures": 2,
+                "explanation": "failed across runs",
+                "excluded": {},
+                "evidence": [],
+            }
+        ],
+    )
+    result = CliRunner().invoke(
+        app, ["flaky", "--db", str(flaky_store.path), "--format", output_format]
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "\x1b" not in result.stdout
+    assert "\u202e" not in result.stdout
+    assert "tests/a.py::test_red_bad" in result.stdout

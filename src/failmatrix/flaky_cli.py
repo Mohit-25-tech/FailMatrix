@@ -27,7 +27,7 @@ from failmatrix.history.cli import _date, report_error
 from failmatrix.history.models import HistoryError
 from failmatrix.history.storage import SQLiteStore
 from failmatrix.reporting import _inline
-from failmatrix.security import github_source_url
+from failmatrix.security import clean_text, github_source_url
 
 
 def flaky(
@@ -78,9 +78,10 @@ def flaky(
 
 
 def _render_test_id(test_id: str, *, markdown: bool) -> str:
+    cleaned = clean_text(test_id)
     # Keep ordinary spaces verbatim, but fold whitespace around tabs and newlines.
     text = re.sub(
-        r"\s+", lambda m: m[0] if m[0].isprintable() else " ", test_id
+        r"\s+", lambda m: m[0] if m[0].isprintable() else " ", cleaned
     ).strip()
     if not markdown:
         return text
