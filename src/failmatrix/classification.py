@@ -128,7 +128,7 @@ _RULES = tuple(
             "dependency",
             r"no matching distribution|could not find a version that satisfies"
             r"|resolutionimpossible|unsatisfiable|unable to resolve dependenc"
-            r"|cannot find module|ModuleNotFoundError|ERR_MODULE_NOT_FOUND"
+            r"|cannot find module|no required module provides package|ModuleNotFoundError|ERR_MODULE_NOT_FOUND"
             r"|could not resolve (?:dependencies|package)|\bERESOLVE\b"
             r"|^npm (?:error|err!) `?npm ci`? can only install packages when your "
             r"package\.json and (?:package-lock\.json(?: or npm-shrinkwrap\.json)?"
@@ -160,7 +160,7 @@ _RULES = tuple(
         ),
         (
             "build",
-            r"fatal error:|compilation (?:failed|terminated)|undefined reference"
+            r"fatal error:|\.go:\d+:\d+: undefined:|compilation (?:failed|terminated)|undefined reference"
             r"|linker command failed|failed to build|could not compile|\bSyntaxError\b"
             r"|\berror(?:\[[A-Z]\d+\])?:.+(?:expected |cannot compile|undeclared)"
             r"|^[\w./\\-]+\.(?:c|cc|cpp|rs|go|java):\d+(?::\d+)?:\s+error:",
@@ -716,6 +716,12 @@ def classify_log(
         elif line[:6].lower() == "error:" and _NOISE.match(_ERROR_PREFIX.sub("", line)):
             continue
 
+        if line.startswith("panic:") and any(
+            re.match(r"goroutine \d+ \[running\]:", later.strip())
+            for later in lines[index + 1 : index + 4]
+        ):
+            special_category = "test"
+            special_message = line
         if _RUST_ERROR.match(line):
             special_category = "build"
             special_message = line
