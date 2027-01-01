@@ -20,6 +20,21 @@ import json
 import re
 from dataclasses import dataclass, replace
 
+SUPPORTED_CATEGORIES = (
+    "build",
+    "configuration",
+    "dependency",
+    "lint",
+    "network",
+    "performance",
+    "permission",
+    "repository_policy",
+    "resource",
+    "test",
+    "timeout",
+    "typecheck",
+)
+
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?[ \t]")
 _LOCATION = re.compile(

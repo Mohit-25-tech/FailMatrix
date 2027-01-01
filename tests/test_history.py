@@ -25,6 +25,7 @@ from rich.text import Text
 from typer.testing import CliRunner
 
 from failmatrix import cli
+from failmatrix.classification import SUPPORTED_CATEGORIES
 from failmatrix.github import Attempt, Evidence, GitHubError, Job, Run, Target
 from failmatrix.grouping import group_failures
 from failmatrix.history import storage
@@ -36,6 +37,28 @@ from failmatrix.history.models import (
 )
 from failmatrix.history.storage import SQLiteStore
 from failmatrix.security import Redactor
+
+def test_history_unknown_category_is_rejected(tmp_path):
+    result = CliRunner().invoke(
+        cli.app,
+        ["history", "--db", str(tmp_path / "h.db"), "--category", "notacat"],
+    )
+    assert result.exit_code == 2
+    output = Text.from_ansi(result.output).plain
+    for category in SUPPORTED_CATEGORIES:
+        assert category in output
+
+
+@pytest.mark.parametrize("category", SUPPORTED_CATEGORIES)
+def test_history_supported_categories_are_accepted(tmp_path, category):
+    path = tmp_path / "h.db"
+    SQLiteStore(path).initialize()
+    result = CliRunner().invoke(
+        cli.app, ["history", "--db", str(path), "--category", category]
+    )
+    assert result.exit_code == 0, result.output
+    assert "No saved failures match these filters." in result.output
+
 
 REPO = Repository(123, "org/repo", "public")
 URL = "https://github.com/org/repo/actions/runs/10"
