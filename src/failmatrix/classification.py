@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?[ \t]")
 _LOCATION = re.compile(
-    r"^((?:[A-Za-z]:[/\\])?[\w./\\-]+\.[\w]+)(?::\d+(?::\d+)?|\(\d+,\d+\))(?=[:\s])"
+    r"^((?:[A-Za-z]:[/\\])?[\w./\\-]+\.[\w]+)(?::\d+(?::\d+)?|(?:\(\d+,\d+\)|:\[\d+,\d+\]))(?=[:\s])"
 )
 _RUNNER_PATH = re.compile(
     r"(?:/home/runner/work/|/Users/runner/work/|/__w/|[A-Za-z]:[/\\]a[/\\])"
@@ -160,7 +160,7 @@ _RULES = tuple(
         ),
         (
             "build",
-            r"fatal error:|compilation (?:failed|terminated)|undefined reference"
+            r"fatal error:|\.java:\[\d+,\d+\]\s+error:|compilation (?:failed|terminated)|undefined reference"
             r"|linker command failed|failed to build|could not compile|\bSyntaxError\b"
             r"|\berror(?:\[[A-Z]\d+\])?:.+(?:expected |cannot compile|undeclared)"
             r"|^[\w./\\-]+\.(?:c|cc|cpp|rs|go|java):\d+(?::\d+)?:\s+error:",
@@ -305,6 +305,7 @@ def has_structured_location(message: str) -> bool:
 
 
 def _normalize(message: str) -> str:
+    message = re.sub(r"^\[ERROR\]\s+", "", message)
     message = _STRUCTURED_LOCATION.sub(
         lambda match: (
             _normalize_location(match) if _valid_structured_site(match) else match[0]
