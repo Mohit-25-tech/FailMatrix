@@ -22,6 +22,42 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_space_separated_eslint_errors_classify_as_lint():
+    scoped = classify_log(
+        "/home/runner/work/web/web/src/index.ts:12:7 error "
+        "'unused' is assigned a value but never used "
+        "@typescript-eslint/no-unused-vars" + chr(10),
+        "downloaded",
+    )
+    other_prefix = classify_log(
+        "/home/runner/work/other/other/src/index.ts:12:7 error "
+        "'unused' is assigned a value but never used "
+        "@typescript-eslint/no-unused-vars" + chr(10),
+        "downloaded",
+    )
+    unscoped = classify_log(
+        "src/index.ts:12:7 error 'foo' is not defined no-undef" + chr(10),
+        "downloaded",
+    )
+    assert scoped.category == "lint"
+    assert scoped.fingerprint
+    assert scoped.fingerprint == other_prefix.fingerprint
+    assert unscoped.category == "lint"
+
+
+def test_space_separated_eslint_near_misses_are_not_lint():
+    prose = classify_log(
+        "src/index.ts:12:7 error something went wrong today" + chr(10),
+        "downloaded",
+    )
+    warning = classify_log(
+        "src/index.ts:12:7 warning 'foo' is not defined no-undef" + chr(10),
+        "downloaded",
+    )
+    assert prose.category != "lint"
+    assert warning.category != "lint"
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")

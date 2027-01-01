@@ -148,7 +148,7 @@ _RULES = tuple(
             r"\b(?:ruff|flake8|eslint|pylint)\b.*(?:error|found|failed)"
             r"|^Lint failed!$|^Found \d+ errors?\.$|would reformat|would be reformatted"
             r"|^[\w./\\-]+:\d+:\d+:\s+[A-Z]{1,4}\d{2,4}\s+\S"
-            r"|^\S.*:\d+(?::\d+)?\s+error\s+.+\s+(?:@[\w-]+/)?[\w-]+/[\w-]+$",
+            r"|^\S.*:\d+(?::\d+)?\s+error\s+.+\s+(?:@[\w-]+/[\w-]+|[\w]+-[\w-]+)$",
         ),
         (
             "configuration",
