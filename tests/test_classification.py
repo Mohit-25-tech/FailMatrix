@@ -22,6 +22,17 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_pytest_collection_error_line_preserves_exception_type():
+    log = (
+        "ERROR tests/test_import.py - ModuleNotFoundError: "
+        "No module named 'missing_pkg'" + chr(10)
+    )
+    result = classify_log(log, "downloaded")
+    assert result.category == "dependency"
+    assert result.exception_type == "ModuleNotFoundError"
+    assert result.primary_test_id is None
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")
