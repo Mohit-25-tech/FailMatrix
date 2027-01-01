@@ -208,7 +208,7 @@ All three capabilities are **opt-in**, local-first, and omit raw logs, failure m
 # History
 failmatrix history init
 failmatrix ingest https://github.com/OWNER/REPO/pull/123 --save-history
-failmatrix history --repo OWNER/REPO --category test --since 2026-12-01 --format json
+failmatrix history --repo OWNER/REPO --category test --since 2026-12-01 --limit 20 --format json
 
 # Flaky-test detection (offline over trusted manifests)
 failmatrix history import-test-results attempt-1.json --trust-source
