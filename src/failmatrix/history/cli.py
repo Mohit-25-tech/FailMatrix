@@ -22,6 +22,7 @@ from typing import Annotated
 
 import typer
 
+from failmatrix.classification import SUPPORTED_CATEGORIES
 from failmatrix.history.models import HistoryError
 from failmatrix.history.storage import SQLiteStore
 from failmatrix.history.test_results import read_manifest
@@ -80,6 +81,11 @@ def history(
         if format != "terminal":
             raise typer.BadParameter("--format applies only to the history query.")
         return
+    if category is not None and category not in SUPPORTED_CATEGORIES:
+        raise typer.BadParameter(
+            "Use one of: " + ", ".join(SUPPORTED_CATEGORIES) + ".",
+            param_hint="--category",
+        )
     if format not in {"terminal", "json"}:
         raise typer.BadParameter("Use terminal or json.", param_hint="--format")
     start = _date(since, "--since") if since is not None else None
