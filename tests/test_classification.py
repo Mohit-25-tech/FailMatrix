@@ -22,6 +22,35 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_msvc_error_classifies_as_build_with_stable_fingerprint():
+    first = classify_log(
+        "src\\module.cpp(42): fatal error C1083: "
+        "Cannot open include file: 'x.h'" + chr(10),
+        "downloaded",
+    )
+    shifted = classify_log(
+        "src\\module.cpp(99): fatal error C1083: "
+        "Cannot open include file: 'x.h'" + chr(10),
+        "downloaded",
+    )
+    assert first.category == "build"
+    assert first.fingerprint
+    assert first.fingerprint == shifted.fingerprint
+
+
+def test_msvc_warning_and_echoed_command_are_not_build():
+    warning = classify_log(
+        "src\\module.cpp(42): warning C4244: "
+        "conversion from 'double' to 'int'" + chr(10),
+        "downloaded",
+    )
+    echoed = classify_log(
+        "cl /c src\\module.cpp" + chr(10), "downloaded"
+    )
+    assert warning.category != "build"
+    assert echoed.category != "build"
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")
