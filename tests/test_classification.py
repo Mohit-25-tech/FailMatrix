@@ -22,6 +22,25 @@ from failmatrix.classification import classify_log
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_pytest_doctest_failure_classifies_as_test():
+    result = classify_log(
+        "001 FAILED [doctest] pkg.mod.func" + chr(10)
+        + "UNEXPECTED EXCEPTION: ValueError('bad')" + chr(10),
+        "downloaded",
+    )
+    assert result.category == "test"
+    assert result.exception_type == "ValueError"
+    assert result.primary_test_id == "pkg.mod.func"
+    assert result.fingerprint
+
+
+def test_non_doctest_bracketed_line_is_not_a_doctest():
+    result = classify_log(
+        "001 FAILED [other] pkg.mod.func" + chr(10), "downloaded"
+    )
+    assert result.category is None
+
+
 def test_runner_preamble_does_not_outrank_annotated_lint_failure():
     log = (FIXTURES / "runner_lint_preamble.log").read_text(encoding="utf-8")
     result = classify_log(log, "downloaded", "Run linter")
