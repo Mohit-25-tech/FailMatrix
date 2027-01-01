@@ -526,6 +526,7 @@ class SQLiteStore:
         category: str | None = None,
         since: int | None = None,
         until: int | None = None,
+        limit: int | None = None,
     ) -> list[dict[str, Any]]:
         clauses = ["1"]
         args: list[str | int] = []
@@ -539,6 +540,7 @@ class SQLiteStore:
                 clauses.append(f"{column} {op} ?")
                 args.append(value)
         where = " AND ".join(clauses)
+        args.append(limit if limit is not None else -1)
         with self._connection() as db:
             rows = db.execute(
                 f"""SELECT r.github_id AS repository_id, r.slug AS repository,
@@ -551,7 +553,7 @@ class SQLiteStore:
                 WHERE {where}
                 GROUP BY r.id, o.fingerprint_version, o.fingerprint, o.category
                 ORDER BY last_seen DESC, repository, repository_id,
-                         o.fingerprint_version, o.fingerprint, o.category""",
+                         o.fingerprint_version, o.fingerprint, o.category LIMIT ?""",
                 args,
             )
             return [dict(row) for row in rows]
