@@ -1366,11 +1366,13 @@ def test_cargo_doctest_long_malformed_label_does_not_backtrack():
     ("line", "category"),
     [
         (
-            "ERROR tests/test_import.py - ModuleNotFoundError: No module named 'missing_pkg'",
+            "ERROR tests/test_import.py - "
+            "ModuleNotFoundError: No module named 'missing_pkg'",
             "dependency",
         ),
         (
-            "ERROR [0.12s] tests/test_import.py - ModuleNotFoundError: No module named 'missing_pkg'",
+            "ERROR [0.12s] tests/test_import.py - "
+            "ModuleNotFoundError: No module named 'missing_pkg'",
             "dependency",
         ),
         (
@@ -1389,8 +1391,10 @@ def test_pytest_collection_error_preserves_exception_type(line, category):
 
 def test_pytest_collection_error_grouping_is_unchanged():
     log = (
-        "ERROR tests/test_import.py - ModuleNotFoundError: No module named 'missing_pkg'\n"
-        "ERROR tests/test_other.py - ModuleNotFoundError: No module named 'missing_pkg'\n"
+        "ERROR tests/test_import.py - "
+        "ModuleNotFoundError: No module named 'missing_pkg'\n"
+        "ERROR tests/test_other.py - "
+        "ModuleNotFoundError: No module named 'missing_pkg'\n"
     )
     result = classify_log(log, "downloaded")
     assert result.category == "dependency"
