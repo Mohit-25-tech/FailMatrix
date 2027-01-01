@@ -305,6 +305,7 @@ def has_structured_location(message: str) -> bool:
 
 
 def _normalize(message: str) -> str:
+    message = re.sub(r"^\[ERROR\]\s+", "", message)
     message = _STRUCTURED_LOCATION.sub(
         lambda match: (
             _normalize_location(match) if _valid_structured_site(match) else match[0]
