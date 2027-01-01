@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?[ \t]")
 _LOCATION = re.compile(
-    r"^((?:[A-Za-z]:[/\\])?[\w./\\-]+\.[\w]+)(?::\d+(?::\d+)?|\(\d+,\d+\))(?=[:\s])"
+    r"^((?:[A-Za-z]:[/\\])?[\w./\\-]+\.[\w]+)(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\))(?=[:\s])"
 )
 _RUNNER_PATH = re.compile(
     r"(?:/home/runner/work/|/Users/runner/work/|/__w/|[A-Za-z]:[/\\]a[/\\])"
