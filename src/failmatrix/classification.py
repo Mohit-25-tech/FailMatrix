@@ -40,6 +40,7 @@ _PYTEST_PREFIX = re.compile(
 _PYTEST_SEPARATOR = re.compile(r"\s+-\s+")
 _UNDERSCORES = re.compile(r"^_+\s+((?:test_|Test)\S.*?)\s+_+$")
 _PYTEST_COLLECTION = re.compile(r"^_+\s+ERROR collecting .+\s+_+$")
+_PYTEST_COLLECTION_ERROR = re.compile(r"^ERROR [^ ]+[.]py - (.+)$")
 _CMAKE_MISSING_PACKAGE = re.compile(
     r"""^Could not find a package configuration file provided by ["'][^"']+["']"""
 )
@@ -792,6 +793,11 @@ def classify_log(
         if message == "AssertionError" and source_assertion and not summary:
             message = f"AssertionError: {source_assertion}"
         exception = _EXCEPTION.match(message)
+        if exception is None:
+            # File-level pytest collection line: ERROR <file>.py - <Exc>: <msg>
+            collection_error = _PYTEST_COLLECTION_ERROR.match(message)
+            if collection_error:
+                exception = _EXCEPTION.match(collection_error[1])
         category: str | None
         if special_category:
             category = special_category
