@@ -30,7 +30,7 @@ from failmatrix.github import FAILED, Evidence, Job, is_int
 from failmatrix.security import REDACTED
 
 _SHA = re.compile(r"[0-9a-f]{40}", re.IGNORECASE)
-_SOURCE_DIAGNOSTIC = re.compile(r"^(?:[A-Za-z]:)?[\w./\\-]+\.\w+(?::\d+|\(\d+,\d+\))")
+_SOURCE_DIAGNOSTIC = re.compile(r"^(?:[A-Za-z]:)?[\w./\\-]+\.\w+(?::\d+|\(\d+(?:,\d+)?\))")
 _PYTHON_FILE = re.compile(r'^File "([^"]+)", line \d+')
 _JS_FILE = re.compile(r"([^\s(]+\.[\w]+):\d+:\d+\)?$")
 _SUMMARY_ONLY = re.compile(
