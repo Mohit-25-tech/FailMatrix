@@ -23,3 +23,10 @@ body:
       placeholder: FailMatrix 0.1.2, Python 3.11, Windows 11
     validations:
       required: true
+  - type: checkboxes
+    id: contributor_interest
+    attributes:
+      label: Contributor interest
+      options:
+        - label: I would like to work on this issue.
+          required: false

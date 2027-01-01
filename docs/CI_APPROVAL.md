@@ -58,16 +58,19 @@ labels only. `documentation` is available, and `area: tests`, `area: ci`, and
 1. Approve an Actions event policy for `.github/workflows/contributor-management.yml`
    scoped to `pull_request_target`. The jobs check out only trusted `main`
    with credential persistence disabled.
-2. Run **Contributor management** on `main` and verify warning comments appear
-   on ineligible open PRs targeting `main` without closing PRs or publishing
-   commit statuses.
+2. Keep `CONTRIBUTOR_GOVERNANCE_CUTOFF` unset when verifying warnings. Use a
+   disposable PR in a test repository to verify the rollout before enabling
+   closure on this repository.
 3. Keep `contributor-eligibility` out of the `Protect main` required status
    checks during warning-only enforcement. Retain all nine required checks,
    CodeQL rules, and the fork approval policy.
 
-Contributor eligibility is currently **warning-comment-only**: the workflow
-does not request `statuses: write`, does not publish commit statuses, does not
-close PRs, and does not block merges. Previously published
+The workflow does not publish a `contributor-eligibility` status or provide a
+required merge check. With the cutoff unset, eligibility is warning-only.
+After maintainer approval, setting the cutoff to the rollout time in UTC
+allows closure of verified ineligible external PRs created at or after that
+time. Earlier PRs stay warning-only on pushes and reopenings. WOCS label sync
+uses its own `CONTRIBUTOR_WOCS_ENABLED` variable. Previously published
 `contributor-eligibility` commit statuses may remain visible on older commit
 SHAs until a new commit is pushed. Check issue assignment before approving
 external fork CI or merging. The bot requests neither approval nor merge. PR

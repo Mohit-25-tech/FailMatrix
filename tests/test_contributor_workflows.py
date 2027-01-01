@@ -106,3 +106,23 @@ def test_pr_labeler_applies_existing_labels_only(workflow_run):
         "-",
     ]
     assert json.loads(writer.call_args.kwargs["input"]) == {"labels": ["documentation"]}
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        {"filename": ".github/workflows/ci.yml"},
+        {"filename": ".github/scripts/check_docs.py"},
+        {
+            "filename": "check_docs.py",
+            "previous_filename": ".github/scripts/check_docs.py",
+        },
+    ],
+)
+def test_pr_labeler_applies_ci_label(workflow_run, file):
+    _, writer = workflow_run(
+        "pr-labels.yml",
+        {"number": 42, "labels": []},
+        [json.dumps([[file]]), json.dumps([[{"name": "area: ci"}]])],
+    )
+    assert json.loads(writer.call_args.kwargs["input"]) == {"labels": ["area: ci"]}

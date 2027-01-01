@@ -8,14 +8,13 @@
   <a href="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml"><img src="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
   <a href="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/codeql.yml"><img src="https://github.com/Mohit-25-tech/FailMatrix/actions/workflows/codeql.yml/badge.svg" alt="CodeQL status" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Mohit-25-tech/FailMatrix?color=7C3AED&amp;label=License&amp;style=flat-square" alt="Apache 2.0 License" /></a>
-  <a href="https://pypistats.org/packages/failmatrix"><img src="https://img.shields.io/pypi/dm/failmatrix?color=8B5CF6&amp;label=Monthly%20Downloads&amp;style=flat-square" alt="Monthly downloads excluding mirrors" /></a>
-<a href="https://pypistats.org/packages/failmatrix"><img src="https://img.shields.io/badge/Downloads%20with%20mirrors-1%2C149-6366F1?style=flat-square" alt="Downloads including mirrors" /></a>
+  <a href="https://pypistats.org/packages/failmatrix"><img src="https://img.shields.io/pypi/dm/failmatrix?color=8B5CF6&amp;label=PyPI%20Downloads%20(last%20month)&amp;style=flat-square" alt="PyPI download count for the last month" /></a>
   <a href="https://github.com/Mohit-25-tech/FailMatrix/graphs/contributors"><img src="https://img.shields.io/github/contributors/Mohit-25-tech/FailMatrix?color=A855F7&amp;label=Contributors&amp;style=flat-square" alt="GitHub contributors" /></a>
 </p>
 
 <p align="center">
-  <strong>Deterministic, read-only diagnostics for GitHub Actions pull request failures.</strong><br />
-  Group repeated failures, compare against exact base-branch evidence, track history locally, detect flaky tests, and compare PRs — with zero LLMs, cloud backends, or GitHub writes.
+  <strong>Deterministic, read-only CI failure intelligence toolkit for GitHub Actions.</strong><br />
+  Group repeated failures, compare against exact base-branch evidence, track local history, import JUnit XML, detect flaky tests, and compare PRs — with zero LLMs, cloud backends, or GitHub writes.
 </p>
 
 <p align="center">
@@ -61,6 +60,7 @@ When a pull request fails across a matrix of workflows, operating systems, and P
 | **Compact JSON (`--omit-logs`)** | Drops `runs[].attempts[].jobs[].log` before redaction while retaining counts, classifications, excerpts, and links | `main` (unreleased) |
 | **Fast-path CPU optimization** | ASCII fast path in `clean_text()`, `_RedactedStr` skip for repeated passes, and rule-literal pre-filtering in `classify_log()` | `main` (unreleased) |
 | **Local failure history** | Opt-in SQLite store (`--save-history`, `failmatrix history`) with atomic replay, retention pruning, and deletion | `main` (unreleased) |
+| **JUnit XML import** | Imports explicit local pytest/CI test outcomes (`history import-test-results --junit`) bound to saved GitHub jobs | `main` (unreleased) |
 | **Flaky-test detection** | Offline `failmatrix flaky` analysis over explicit, operator-trusted test-result manifests | `main` (unreleased) |
 | **Cross-PR failure comparison** | `failmatrix compare` finds shared, recurring, and potentially PR-specific signatures online or offline | `main` (unreleased) |
 
@@ -223,6 +223,39 @@ failmatrix compare --repo OWNER/REPO --pr 123 --pr 456 --offline
 
 See the [local JUnit import guide](docs/JUNIT.md) for a pytest example.
 
+Sample synthetic terminal outputs from the `main` CLI:
+
+```text
+# failmatrix history --repo example/project
+example/project [v1] test aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 2 occurrence(s), 2 run(s) (2026-12-01T00:00:00Z to 2026-12-01T00:02:00Z)
+
+# failmatrix flaky --repo example/project
+Test outcomes are trusted-source assertions bound to saved GitHub jobs.
+example/project / tests/test_cart.py::test_export: suspected flaky (moderate)
+  1 failed / 2 explicit outcomes
+  1 comparable failure-to-pass transition(s) in the same run.
+  failed: https://github.com/example/project/actions/runs/10/job/1001 (attempt 1)
+  passed: https://github.com/example/project/actions/runs/10/job/1002 (attempt 2)
+
+# failmatrix compare --repo example/project --pr 101 --pr 102 --offline
+Cross-PR comparison for example/project
+
+Signature matches and diagnostic categories do not establish cause.
+
+- PR #101 https://github.com/example/project/pull/101 · complete inventory · 2 jobs · 0 failed jobs without a supported signature · 0 jobs with unverified workflow context
+  Log evidence: downloaded:job (1)
+- PR #102 https://github.com/example/project/pull/102 · complete inventory · 1 jobs · 0 failed jobs without a supported signature · 0 jobs with unverified workflow context
+  Log evidence: downloaded:job (1)
+
+shared · 2 occurrence(s) · PRs #101, #102
+
+Signature v1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa · test or source diagnostic
+Context: matching observed configuration · recurring
+First seen 2026-12-01T00:00:00Z · last seen 2026-12-01T00:02:00Z
+- Job 1001 https://github.com/example/project/actions/runs/10/job/1001 · attempt 1 https://github.com/example/project/actions/runs/10/attempts/1 · tests (3.11)
+- Job 2001 https://github.com/example/project/actions/runs/20/job/2001 · attempt 1 https://github.com/example/project/actions/runs/20/attempts/1 · tests (3.11)
+```
+
 ## Architecture
 
 ### System Architecture
@@ -239,6 +272,7 @@ flowchart LR
     Attr --> Rep["Report Builder & Renderer (reporting.py)"]
     Rep --> Out["Terminal / Markdown / JSON"]
     Cls -. "opt-in (--save-history)" .-> Hist["SQLite History (history/)"]
+    JUnit["Trusted JUnit / JSON Manifests"] -. "opt-in (import-test-results)" .-> Hist
     Hist -. "offline" .-> Flaky["Flaky Detector (flaky.py)"]
     Hist -. "online / offline" .-> Cmp["Cross-PR Comparison (comparison.py)"]
 ```
@@ -317,7 +351,7 @@ The action runs on Ubuntu, installs pinned `failmatrix==0.1.2` from PyPI in an i
 | `failmatrix history` | Query saved failures offline | `--db PATH`, `--repo OWNER/REPO`, `--category CAT`, `--since YYYY-MM-DD`, `--until YYYY-MM-DD`, `--format {terminal,json}` | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
 | `failmatrix history init` | Create or migrate local history database | `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
 | `failmatrix history status` | Inspect schema version without creating a DB | `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
-| `failmatrix history import-test-results <manifest>` | Import trusted explicit test outcomes for a saved job | `--trust-source`, `--allow-private-history`, `--db PATH` (before subcommand) | `main` · [`FLAKY.md`](docs/FLAKY.md) |
+| `failmatrix history import-test-results <manifest>` | Import trusted explicit test outcomes for a saved job | `--trust-source`, `--junit PATH`, `--allow-private-history`, `--db PATH` (before subcommand) | `main` · [`FLAKY.md`](docs/FLAKY.md) · [`JUNIT.md`](docs/JUNIT.md) |
 | `failmatrix history prune` | Preview or delete dated records before a UTC date | `--before YYYY-MM-DD`, `--dry-run`, `--confirm`, `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
 | `failmatrix history forget [repo]` | Delete all history for one repository | `--repo-id ID`, `--confirm`, `--db PATH` (before subcommand) | `main` · [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) |
 | `failmatrix flaky` | Detect flaky/recurring tests from trusted manifests offline | `--db PATH`, `--repo OWNER/REPO`, `--workflow PATH`, `--test ID`, `--since YYYY-MM-DD`, `--until YYYY-MM-DD`, `--format {terminal,markdown,json}` | `main` · [`FLAKY.md`](docs/FLAKY.md) |
@@ -330,7 +364,8 @@ Run `failmatrix <command> --help` for full option descriptions.
 ### Privacy & Redaction
 - **Read-only GitHub access:** FailMatrix never posts comments, mutates checks, or writes to GitHub.
 - **Redirect isolation:** API credentials are stripped on redirects away from `api.github.com` and only trusted GitHub/Azure log storage hosts are followed for logs.
-- **Sanitization:** Strips ANSI/CSI/OSC escape sequences, bidi/format controls, and NUL bytes; redacts known token prefixes (`gh*_`, `github_pat_`, `xox*`, `AKIA`/`ASIA`, `sk_live_`/`sk_test_`, `AIza`, `npm_`, `hf_`, `eyJ` JWTs, `pypi-AgE*`, `glpat-*`), private keys, `Bearer`/`Basic` auth headers, cookies, URL userinfo, signed query parameters, and dirty secret dictionary keys.
+- **Supported platforms:** `github.com` GitHub Actions only (no GitHub Enterprise Server, GitLab CI, Buildkite, or Jenkins yet). Requires Python 3.11+; local history uses standard-library SQLite.
+- **Sanitization:** Strips ANSI/CSI/OSC escape sequences, bidi/format controls, and NUL bytes; redacts known token prefixes (`gh*_`, `github_pat_`, `xox*`, `AKIA`/`ASIA`, `sk_live_`/`sk_test_`, `sk-proj-`, `sk-ant-`, `AIza`, `npm_`, `hf_`, `eyJ` JWTs, `pypi-AgE*`, `glpat-*`), private keys, `Bearer`/`Basic` auth headers, cookies, URL userinfo, signed query parameters, and dirty secret dictionary keys.
 - **Safe local storage:** History omits raw logs, failure messages, traces, signed URLs, and credentials. Always review generated reports before sharing publicly — see [`SECURITY.md`](SECURITY.md) for responsible disclosure.
 
 ### Resource Budgets & Evidence Limits
@@ -373,8 +408,8 @@ The workflow reports remained incomplete.
 | Status | Highlights |
 | --- | --- |
 | **Published (`v0.1.2`)** | Foundation, read-only ingestion, classification, fingerprinting, grouping, base-branch attribution with local reusable workflow verification, Terminal/Markdown/JSON reports, redaction, GitHub Action, chunked-log EOF & step fallback, memory reductions |
-| **Merged on `main` (unreleased)** | Multi-failure `additional_diagnoses` (#98, #117), `--omit-logs` compact JSON (#103), fast-path CPU optimizations (#69), local SQLite failure history (#102, #115, #118), flaky-test detection (#123), cross-PR failure comparison (#124), expanded token redaction (#94, #96), runner/Sphinx/HTTP classification (#97), Bazel validation (#46, #122), baseline step-log parity (#95), preflight step fallback (#121), boolean metadata validation (#84) |
-| **Planned / Open** | [`pytest --tb=line` support (#104)](https://github.com/Mohit-25-tech/FailMatrix/issues/104), [Rust & ESLint classification (#109)](https://github.com/Mohit-25-tech/FailMatrix/issues/109), [pre-flight `--history-db` validation (#107)](https://github.com/Mohit-25-tech/FailMatrix/issues/107), [pytest parameter IDs with spaces (#55)](https://github.com/Mohit-25-tech/FailMatrix/issues/55), [shared collection budget scheduling (#27)](https://github.com/Mohit-25-tech/FailMatrix/issues/27), [`history/cli.py` test coverage (#111)](https://github.com/Mohit-25-tech/FailMatrix/issues/111) |
+| **Merged on `main` (unreleased)** | Local SQLite failure history (#102, #115, #116, #118, #139), JUnit XML import (#146), flaky-test detection (#123, #144), cross-PR failure comparison (#124, #143), multi-failure `additional_diagnoses` (#98, #117), `--omit-logs` compact JSON (#103), fast-path CPU optimizations (#69), expanded token redaction (#94, #96, #142), runner/Sphinx/HTTP/runtime classification (#97, #152), Bazel validation (#46, #122), baseline step-log parity & reasons (#95, #119), preflight step fallback (#121), budget early-stop (#147), boolean metadata validation (#84) |
+| **Planned / Open** | [`pytest --tb=line` support (#104)](https://github.com/Mohit-25-tech/FailMatrix/issues/104), [Rust & ESLint classification (#109)](https://github.com/Mohit-25-tech/FailMatrix/issues/109), [`compare --state` option (#136)](https://github.com/Mohit-25-tech/FailMatrix/issues/136), [`history/cli.py` test coverage (#111)](https://github.com/Mohit-25-tech/FailMatrix/issues/111) |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for MVP scope and phase boundaries.
 
@@ -391,9 +426,11 @@ uv run --locked coverage run -m pytest
 uv run --locked coverage report
 ```
 
-- **Good first issues:** [Browse `good first issue`](https://github.com/Mohit-25-tech/FailMatrix/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) — e.g. [clarify `(downloaded)` baseline log reasons (#112)](https://github.com/Mohit-25-tech/FailMatrix/issues/112).
+- **Good first issues:** [Browse `good first issue`](https://github.com/Mohit-25-tech/FailMatrix/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22).
+- **WOCS:** See the [assignment and PR guidelines](CONTRIBUTING.md#claim-an-issue-and-open-a-pr) for contributor interest, deadlines, and difficulty labels.
 - **Help wanted:** [Browse `help wanted`](https://github.com/Mohit-25-tech/FailMatrix/issues?q=is%3Aopen+is%3Aissue+label%3A%22help+wanted%22).
 - **Feedback & discussion:** [Early user discussion (#24)](https://github.com/Mohit-25-tech/FailMatrix/discussions/24).
+- **Guides & governance:** [`HISTORY_STORAGE.md`](docs/HISTORY_STORAGE.md) · [`JUNIT.md`](docs/JUNIT.md) · [`FLAKY.md`](docs/FLAKY.md) · [`COMPARISON.md`](docs/COMPARISON.md) · [`CASE_STUDIES.md`](docs/CASE_STUDIES.md) · [`GOVERNANCE.md`](GOVERNANCE.md).
 - **Release & audit docs:** [`CHANGELOG.md`](CHANGELOG.md) · [`docs/RELEASING.md`](docs/RELEASING.md) · [`docs/RELEASE_VALIDATION.md`](docs/RELEASE_VALIDATION.md) · [`docs/POST_RELEASE_AUDIT.md`](docs/POST_RELEASE_AUDIT.md).
 
 ## Contributors & Community

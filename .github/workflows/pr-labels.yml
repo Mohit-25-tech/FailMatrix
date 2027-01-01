@@ -51,7 +51,7 @@ jobs:
                   desired.add("documentation")
               if path.startswith(("tests/", "benchmarks/")):
                   desired.add("area: tests")
-              if path.startswith(".github/workflows/"):
+              if path.startswith((".github/workflows/", ".github/scripts/")):
                   desired.add("area: ci")
               if path.startswith("src/failmatrix/history/"):
                   desired.add("area: history")

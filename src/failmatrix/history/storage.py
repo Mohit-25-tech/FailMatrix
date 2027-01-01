@@ -645,20 +645,23 @@ class SQLiteStore:
                 raise HistoryError(
                     "Use --allow-private-history to import non-public results."
                 )
-            if job["configuration"] is not None:
-                try:
-                    steps = json.loads(job["configuration"])["steps"]
-                    known = any(step[0] == manifest.step_number for step in steps)
-                except (ValueError, TypeError, IndexError, KeyError):
-                    raise HistoryError("Saved job configuration is invalid.") from None
-                if not known:
-                    raise HistoryError("Manifest step is absent from the saved job.")
+            if job["configuration"] is None:
+                raise HistoryError(
+                    "Saved job configuration is unavailable; step cannot be verified."
+                )
+            try:
+                steps = json.loads(job["configuration"])["steps"]
+                known = any(step[0] == manifest.step_number for step in steps)
+            except (ValueError, TypeError, IndexError, KeyError):
+                raise HistoryError("Saved job configuration is invalid.") from None
+            if not known:
+                raise HistoryError("Manifest step is absent from the saved job.")
 
             db.execute(
                 """INSERT INTO test_reports(job_id, step_number, manifest_version,
                      context_digest, complete) VALUES (?, ?, 1, ?, ?)
                 ON CONFLICT(job_id, step_number) DO UPDATE SET
-                    complete=max(test_reports.complete, excluded.complete),
+                    complete=min(test_reports.complete, excluded.complete),
                     context_conflict=(test_reports.context_conflict OR
                         test_reports.context_digest <> excluded.context_digest)""",
                 (

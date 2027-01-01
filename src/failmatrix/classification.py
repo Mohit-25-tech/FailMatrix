@@ -33,11 +33,11 @@ _EXCEPTION = re.compile(
     r"^(?P<type>(?:[\w]+\.)*[A-Z]\w*(?:Error|Exception|Failure)|Error|Exception)"
     r"(?::\s*(?P<message>.*))?$"
 )
-_PYTEST = re.compile(
-    r"^(?:FAILED|ERROR)\s+(?:\[\d+(?:\.\d+)?s\]\s+)?"
-    r"(\S+::\S+)(?:\s+-\s+(.*))?$"
+_PYTEST_PREFIX = re.compile(
+    r"^(?:FAILED CONSISTENTLY:\s+|(?:FAILED|ERROR)\s+(?:\[\d+(?:\.\d+)?s\]\s+)?)"
+    r"(\S+?::[^\s\[\]]+)"
 )
-_CONSISTENT = re.compile(r"^FAILED CONSISTENTLY:\s+(\S+\.py::\S+)$")
+_PYTEST_SEPARATOR = re.compile(r"\s+-\s+")
 _UNDERSCORES = re.compile(r"^_+\s+((?:test_|Test)\S.*?)\s+_+$")
 _TEST = re.compile(
     r"^(?:--- FAIL:\s+(\S+)|(?:FAIL|ERROR):\s+([^\s]+\s+\([^)]+\))|[●✕]\s+(.+))"
@@ -278,9 +278,46 @@ def _fingerprint(finding: _Finding, test_id: str | None) -> str:
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
+def _pytest_summary(line: str) -> tuple[str, str | None] | None:
+    prefix = _PYTEST_PREFIX.match(line)
+    if not prefix:
+        return None
+
+    # Parameter IDs can contain nested brackets and even the diagnostic separator.
+    # Scan once so a truncated ID cannot be mistaken for a shorter test name.
+    end = prefix.end()
+    if line.startswith("[", end):
+        depth = 0
+        for i in range(end, len(line)):
+            if line[i] == "[":
+                depth += 1
+            elif line[i] == "]":
+                if depth > 1:
+                    depth -= 1
+                # A literal ] can occur inside an ID such as test_arg[a]b].
+                elif i + 1 == len(line) or _PYTEST_SEPARATOR.match(line, i + 1):
+                    end = i + 1
+                    break
+        else:
+            return None
+
+    node = line[prefix.start(1) : end]
+    if end == len(line):
+        return node, None
+    separator = _PYTEST_SEPARATOR.match(line, end)
+    if not separator:
+        return None
+    return node, line[separator.end() :]
+
+
 def _test_matches(node: str, label: str) -> bool:
-    qualified = node.split("::", 1)[-1]
-    return label in {node, qualified.replace("::", "."), node.rsplit("::", 1)[-1]}
+    qualified, bracket, params = node.split("::", 1)[-1].partition("[")
+    suffix = bracket + params
+    return label in {
+        node,
+        qualified.replace("::", ".") + suffix,
+        qualified.rsplit("::", 1)[-1] + suffix,
+    }
 
 
 def classify_log(
@@ -476,11 +513,11 @@ def classify_log(
         elif line[:6].lower() == "error:" and _NOISE.match(_ERROR_PREFIX.sub("", line)):
             continue
 
-        summary = _PYTEST.match(line)
-        confirmed = _CONSISTENT.match(line)
-        if confirmed:
-            if confirmed[1] not in confirmed_ids:
-                confirmed_ids.append(confirmed[1])
+        summary = _pytest_summary(line)
+        if line.startswith("FAILED CONSISTENTLY:"):
+            if summary and summary[1] is None and ".py::" in summary[0]:
+                if summary[0] not in confirmed_ids:
+                    confirmed_ids.append(summary[0])
             continue
         test = _TEST.match(line)
         section = _UNDERSCORES.match(line)
@@ -497,7 +534,7 @@ def classify_log(
             attach_frames = False
             attached_trailing = False
             if summary:
-                test_id = summary[1]
+                test_id = summary[0]
             else:
                 assert test is not None
                 test_id = next(group for group in test.groups() if group)
@@ -541,7 +578,7 @@ def classify_log(
             attached_trailing = False
         attach_frames = False
 
-        message = (summary[2] or line) if summary else line
+        message = (summary[1] or line) if summary else line
         if test and test[1]:
             message = f"--- FAIL: {test_id}"
         if message.startswith("E"):
@@ -577,7 +614,7 @@ def classify_log(
             strength = 0
         if summary:
             strength = (
-                4 if summary[2] and (not exception or exception["message"]) else 2
+                4 if summary[1] and (not exception or exception["message"]) else 2
             )
         if test_id and exception and exception["message"]:
             strength = 5

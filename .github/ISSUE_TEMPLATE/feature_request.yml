@@ -15,3 +15,10 @@ body:
       description: Include an example command, input, or report when relevant.
     validations:
       required: true
+  - type: checkboxes
+    id: contributor_interest
+    attributes:
+      label: Contributor interest
+      options:
+        - label: I would like to work on this issue.
+          required: false

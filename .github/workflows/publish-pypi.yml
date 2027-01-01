@@ -1,4 +1,4 @@
-name: Publish v0.1.2 to PyPI
+name: Publish v0.2.0 to PyPI
 
 on:
   workflow_dispatch:
@@ -6,12 +6,12 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-pypi-v0.1.2
+  group: publish-pypi-v0.2.0
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.repository == 'Mohit-25-tech/FailMatrix' && github.ref == 'refs/tags/v0.1.2'
+    if: github.repository == 'Mohit-25-tech/FailMatrix' && github.ref == 'refs/tags/v0.2.0'
     timeout-minutes: 15
     runs-on: ubuntu-latest
     permissions:

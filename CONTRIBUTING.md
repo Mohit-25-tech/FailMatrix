@@ -65,28 +65,42 @@ external tools. Include the commands you ran and their actual results.
 
 ## Claim an issue and open a PR
 
-- Comment `/assign` on an open, unassigned issue labeled `good first issue`
-  or `help wanted`. The bot confirms the claim or explains why it could not
-  claim the issue. Use `/unassign` to release only your own assignment.
+- Select **Contributor interest** when filing a bug or feature request. The
+  bot can assign you when the issue is open, unassigned, and labeled
+  `good first issue` or `help wanted`. Automatic assignment allows one
+  assignee per issue and up to three open issue assignments per contributor.
+  Ask a maintainer for a manual assignment. Use `/unassign` to release your
+  own assignment. Bot-managed assignments expire 168 hours after GitHub records
+  the assignment. The bot sends one reminder starting on day five. Open a linked
+  PR before the deadline to protect your assignment. Drafts count. The hourly
+  scanner releases expired assignments without a qualifying PR and posts a
+  notice. Maintainers manage manual assignments.
 - Open one PR per issue. Put `Fixes #NUMBER` on its own line in the PR body and
   keep the issue open until the PR lands. The eligibility warning explains
   missing references, missing assignments, and earlier eligible PRs.
-- During warning-only enforcement, the bot posts a warning comment on an open
-  PR with a confirmed eligibility problem instead of closing it, posting a
-  commit status, or blocking merges. For an unassigned issue, comment `/assign`
-  on the issue and wait for confirmation. If someone else holds the assignment,
-  coordinate with them or a maintainer. For a duplicate, continue in the PR
-  linked by the bot. Ambiguous references and GitHub verification failures do
-  not trigger a warning comment.
+- Wait for assignment before opening a PR. For duplicates, continue in the PR
+  linked by the bot. After rollout, the bot comments before closing a newly
+  created external PR with a verified eligibility violation. Resolve the
+  reason in the comment and reopen the PR. Ambiguous or unverifiable cases
+  stay open and may receive a warning.
+- To activate closure after approving deployment, a maintainer sets the
+  repository Actions variable `CONTRIBUTOR_GOVERNANCE_CUTOFF` to the actual
+  rollout timestamp in UTC (`YYYY-MM-DDTHH:MM:SSZ`). PRs created before
+  that cutoff remain warning-only on pushes and reopenings. An unset, invalid,
+  or future cutoff keeps all PRs warning-only.
+- WOCS assignments count toward the same three-issue cap and follow the same
+  deadline. Maintainers mark participating issues with `wocs` and one of
+  `level 1`, `level 2` or `level 3`. The bot mirrors these labels to open PRs
+  with one explicit same-repository issue link. It copies a difficulty only
+  when the issue has exactly one level. Maintainers should update the issue
+  to correct its PR labels.
+- After official WOCS acceptance, a maintainer creates those four repository
+  labels and sets the Actions variable `CONTRIBUTOR_WOCS_ENABLED` to `true`.
+  This enables label synchronization independently of the PR closure cutoff.
 - If the change needs an exception, ask the repository owner or a maintainer
   with admin or maintain access. They can comment
   `/eligibility-exception REASON` on the PR and revoke it with
   `/eligibility-normal`. Exceptions cover eligibility only.
-- The bot may remind self-assigned contributors after seven inactive days.
-  After fourteen inactive days and at least one day of notice, it may release
-  the claim if there is no linked open PR. An issue update in a comment or
-  ongoing linked PR work keeps the claim active. Maintainer assignments are
-  managed manually.
 - First-time PR authors receive a welcome. Merged PRs use the existing
   thank-you workflow. External fork CI still needs maintainer approval for
   each updated commit.

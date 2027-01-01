@@ -135,7 +135,7 @@ def read_manifest(path: Path, *, junit: Path | None = None) -> TestManifest:
     redactors = [
         Redactor(token)
         for name in ("GH_TOKEN", "GITHUB_TOKEN")
-        if (token := os.getenv(name))
+        if (token := os.getenv(name, "").strip())
     ] or [Redactor()]
     for key in ("runner_image", "toolchain", "selector"):
         _safe_text(context[key], 256, redactors)

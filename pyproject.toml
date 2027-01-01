@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "failmatrix"
-version = "0.1.2"
+version = "0.2.0"
 description = "Local diagnostics for GitHub pull request CI failures."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -767,3 +767,72 @@ def test_echoed_exception_before_python_traceback_keeps_its_frames():
     assert diff.stack_trace == ()
     assert len(diff.additional_diagnoses) == 1
     assert diff.additional_diagnoses[0].message == "ValueError: boom"
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        "tests/test_cli.py::test_arg",
+        "tests/[v2]/test_cli.py::test_arg",
+        "tests/test_cli.py::test_arg[a]b]",
+        "tests/test_cli.py::test_arg[a b]",
+        "tests/test_cli.py::TestCLI::test_arg[a [b - c] d]",
+        "tests/test_cli.py::test_arg[a - b]",
+        "tests/test_cli.py::test_arg[case::one - two]",
+    ],
+)
+def test_pytest_summary_separates_node_from_diagnostic(node):
+    message = "AssertionError: bad - expected [x] instead"
+    result = classify_log(f"FAILED {node} - {message}", "downloaded")
+    assert result.primary_test_id == node
+    assert result.test_ids == (node,)
+    assert result.message == message
+    assert result.exception_type == "AssertionError"
+
+
+def test_pytest_section_matches_a_bracketed_path_and_literal_closing_bracket():
+    node = "tests/[v2]/test_cli.py::TestCLI::test_arg[a]b c]"
+    log = f"___ TestCLI.test_arg[a]b c] ___\nE   AssertionError: bad\nFAILED {node}"
+    result = classify_log(log, "downloaded")
+    assert result.primary_test_id == node
+    assert result.test_ids == (node,)
+
+
+def test_timed_pytest_error_without_a_diagnostic_preserves_the_parameter():
+    node = "test_cli.py::test_arg[one two]"
+    result = classify_log(f"ERROR [0.12s] {node}", "downloaded")
+    assert result.primary_test_id == node
+
+
+@pytest.mark.parametrize("suffix", ["[a - b", "[a [b]", "[a b] extra", " stray", "]"])
+def test_malformed_pytest_summary_does_not_guess_a_partial_id(suffix):
+    line = f"FAILED test_cli.py::test_arg{suffix} - AssertionError: bad"
+    result = classify_log(line, "downloaded")
+    assert result.primary_test_id is None
+    assert result.test_ids == ()
+
+
+def test_long_pytest_parameter_with_repeated_delimiters():
+    node = "test_cli.py::test_arg[" + "x - [y] " * 10_000 + "]"
+    result = classify_log(f"FAILED {node} - AssertionError: bad", "downloaded")
+    assert result.primary_test_id == node
+    assert result.message == "AssertionError: bad"
+
+
+def test_pytest_section_keeps_double_colons_inside_the_parameter():
+    node = "tests/test_cli.py::TestCLI::test_arg[x::y z]"
+    log = (
+        "___ TestCLI.test_arg[x::y z] ___\n"
+        "E   AssertionError: bad\n"
+        f"FAILED {node} - AssertionError: bad"
+    )
+    result = classify_log(log, "downloaded")
+    assert result.primary_test_id == node
+    assert result.test_ids == (node,)
+
+
+def test_consistent_failure_preserves_full_parameterized_path():
+    node = "test_cli.py::test_arg[a - b]"
+    log = f"FAILED {node} - AssertionError: bad\nFAILED CONSISTENTLY: tests/{node}"
+    result = classify_log(log, "downloaded")
+    assert result.primary_test_id == f"tests/{node}"

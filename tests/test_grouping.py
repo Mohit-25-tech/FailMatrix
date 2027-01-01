@@ -392,3 +392,17 @@ def test_bare_pytest_error_summaries_stay_ungrouped():
     assert sorted(
         [item.job_id for item in group.occurrences] for group in report.groups
     ) == [[3]]
+
+
+def test_grouping_distinguishes_parameters_with_spaces_and_delimiters():
+    first = "tests/test_cli.py::test_arg[a - b]"
+    second = "tests/test_cli.py::test_arg[a b]"
+    jobs = [
+        failed_job(i, f"FAILED {node} - AssertionError: bad")
+        for i, node in enumerate((first, second, first), start=1)
+    ]
+    report, _ = group_failures(evidence(workflow(100, jobs)))
+    assert report.ungrouped_occurrence_count == 0
+    assert {
+        group.occurrences[0].test_id: group.occurrence_count for group in report.groups
+    } == {first: 2, second: 1}

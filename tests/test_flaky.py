@@ -104,6 +104,26 @@ def evaluate(store, **filters):
         return detect(rows)
 
 
+@pytest.mark.parametrize("name", ["GH_TOKEN", "GITHUB_TOKEN"])
+def test_manifest_ignores_blank_tokens(tmp_path, monkeypatch, name):
+    other = "GITHUB_TOKEN" if name == "GH_TOKEN" else "GH_TOKEN"
+    monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, " ")
+    data = payload(attempt(1, "success"), "passed", test="test_api.py::test_case[a b]")
+    manifest(tmp_path, data)
+
+
+@pytest.mark.parametrize("name", ["GH_TOKEN", "GITHUB_TOKEN"])
+def test_manifest_rejects_trimmed_token(tmp_path, monkeypatch, name):
+    other = "GITHUB_TOKEN" if name == "GH_TOKEN" else "GH_TOKEN"
+    monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, "  fixture-value\n")
+    data = payload(attempt(1, "success"), "passed")
+    data["context"]["selector"] = "pytest -k fixture-value"
+    with pytest.raises(HistoryError, match="invalid or sensitive text"):
+        manifest(tmp_path, data)
+
+
 def test_confidence_is_deterministic_and_duplicates_do_not_inflate_it(tmp_path):
     store = SQLiteStore(tmp_path / "history.db")
     states = ["failure", "success", "failure", "success"]
@@ -218,6 +238,85 @@ def test_conflicting_imports_remain_excluded(tmp_path, reason):
     assert result["verified_failures"] == result["verified_passes"] == 0
     assert result["excluded"]
     assert store.forget(REPO.slug) == 1
+    with closing(sqlite3.connect(path)) as db:
+        for table in ("test_reports", "test_outcomes"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "first_complete,second_complete",
+    [(True, True), (True, False), (False, True), (False, False)],
+)
+def test_reimport_preserves_incomplete_reports(
+    tmp_path, first_complete, second_complete
+):
+    path = tmp_path / "history.db"
+    store = SQLiteStore(path)
+    record = attempt(1, "success")
+    store.save(REPO, [record])
+    data = payload(record, "passed")
+    data["complete"] = first_complete
+    store.import_test_results(manifest(tmp_path, data))
+    data["complete"] = second_complete
+    store.import_test_results(manifest(tmp_path, data))
+    expected = int(first_complete and second_complete)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT complete FROM test_reports").fetchall() == [
+            (expected,)
+        ]
+        assert db.execute("SELECT outcome FROM test_outcomes").fetchall() == [
+            ("passed",)
+        ]
+
+    data["complete"] = True
+    store.import_test_results(manifest(tmp_path, data))
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT complete FROM test_reports").fetchall() == [
+            (expected,)
+        ]
+        assert db.execute("SELECT outcome FROM test_outcomes").fetchall() == [
+            ("passed",)
+        ]
+
+
+def test_incomplete_conflicting_reimport_remains_ambiguous(tmp_path):
+    path = tmp_path / "history.db"
+    store = SQLiteStore(path)
+    record = attempt(1, "success")
+    store.save(REPO, [record])
+    data = payload(record, "passed")
+    data["complete"] = True
+    original = manifest(tmp_path, data)
+    store.import_test_results(original)
+    data["complete"] = False
+    data["results"][0]["outcome"] = "failed"
+    store.import_test_results(manifest(tmp_path, data))
+    store.import_test_results(original)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT complete FROM test_reports").fetchall() == [(0,)]
+        assert db.execute("SELECT outcome FROM test_outcomes").fetchall() == [
+            ("ambiguous",)
+        ]
+    (result,) = evaluate(store)
+    assert result["verified_failures"] == result["verified_passes"] == 0
+    assert result["excluded"]
+
+
+@pytest.mark.parametrize("step_number", [2, 999999])
+def test_import_rejects_unverifiable_step_configuration(tmp_path, step_number):
+    path = tmp_path / "history.db"
+    store = SQLiteStore(path)
+    record = attempt(1, "success")
+    job = replace(record.jobs[0], configuration=None)
+    record = replace(record, jobs=(job,))
+    store.save(REPO, [record])
+    data = payload(record, "passed")
+    data["step_number"] = step_number
+    with pytest.raises(
+        HistoryError,
+        match=r"^Saved job configuration is unavailable; step cannot be verified\.$",
+    ):
+        store.import_test_results(manifest(tmp_path, data))
     with closing(sqlite3.connect(path)) as db:
         for table in ("test_reports", "test_outcomes"):
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0

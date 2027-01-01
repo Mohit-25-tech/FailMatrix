@@ -4,6 +4,7 @@ History is opt-in. An ordinary ingest keeps its existing output and does
 not create or read a database.
 
 ```sh
+failmatrix history status
 failmatrix history init
 failmatrix ingest https://github.com/OWNER/REPO/pull/123 --save-history
 failmatrix history --repo OWNER/REPO --category test --since 2026-12-01 --until 2027-01-01
@@ -12,6 +13,9 @@ failmatrix history prune --before 2026-10-01 --dry-run
 failmatrix history prune --before 2026-10-01 --confirm
 failmatrix history forget OWNER/REPO --confirm
 ```
+
+`failmatrix history status` reports the current schema version or says that
+history is not initialized. It does not create a database.
 
 The default database is `failmatrix/history.sqlite3` under Windows
 `LOCALAPPDATA`, macOS Application Support, or Linux `XDG_DATA_HOME`
