@@ -46,8 +46,10 @@ failed-step log covers that step only.
 
 Online comparison can reuse matching saved full-job observations and may
 retry a log when its saved fingerprint lacks step provenance. Saving a
-PR revision association requires `compare --save-history`. Run
-`history init` to migrate an existing database before offline comparison.
+PR revision association requires `compare --save-history`. This checks any
+existing history database read-only before contacting GitHub. A new database
+is created only when a revision is saved. Run `history init` to migrate an
+older database before offline comparison.
 Use `--db PATH` for a custom database. Offline comparison opens the
 database read-only and makes no GitHub requests. Existing history and
 flaky commands keep their behavior.

@@ -90,13 +90,16 @@ def compare(
         if target.repository != repo:
             raise GitHubError("Use a GitHub repository in OWNER/REPO form.")
         if offline:
-            repository = store.comparison_repository(repo, allow_private_history)
-            if repository is None:
-                raise HistoryError("No saved history for this repository.")
-            if store.status() != 3:
+            version = store.status()
+            if version is None:
+                raise HistoryError("No saved history database found.")
+            if version != 3:
                 raise HistoryError(
                     "Run history init to migrate the database for compare."
                 )
+            repository = store.comparison_repository(repo, allow_private_history)
+            if repository is None:
+                raise HistoryError("No saved history for this repository.")
             revisions, rows, capped = store.comparison_rows(
                 repository, selected, limit or (len(selected) if selected else 5)
             )
@@ -105,6 +108,8 @@ def compare(
             if capped:
                 notes.append("Observation limit reached. Narrow the PR selection.")
         else:
+            if save_history:
+                store.status()
             token = None if anonymous else github_token()
             redactor = Redactor(token)
             with httpx.Client(timeout=10) as http:

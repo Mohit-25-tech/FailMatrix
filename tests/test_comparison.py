@@ -504,7 +504,42 @@ def test_corrupt_cache_does_not_discard_online_reports(tmp_path):
     assert store.path.read_bytes() == b"invalid"
 
 
-def test_empty_discovery_and_old_offline_database(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "problem,message",
+    [
+        ("corrupt", "History database is unavailable or invalid."),
+        ("foreign", "File is not a FailMatrix history database."),
+        ("newer", "History schema is newer than this FailMatrix version."),
+    ],
+)
+def test_invalid_history_rejected_before_github(
+    tmp_path, monkeypatch, problem, message
+):
+    path = tmp_path / "history.sqlite"
+    if problem == "corrupt":
+        path.write_bytes(b"not sqlite")
+    elif problem == "foreign":
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE unrelated(x)")
+    else:
+        storage.SQLiteStore(path).initialize()
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("PRAGMA user_version=99")
+    original = path.read_bytes()
+
+    def no_network(*args, **kwargs):
+        pytest.fail("Invalid history triggered HTTP client creation")
+
+    monkeypatch.setattr(comparison_cli.httpx, "Client", no_network)
+    args = ["compare", "--repo", REPO.slug, "--db", str(path)]
+    for mode in (["--save-history", "--anonymous"], ["--offline"]):
+        result = CliRunner().invoke(app, [*args, "--pr", "1", "--pr", "2", *mode])
+        assert result.exit_code == 1
+        assert f"Error: {message}" in result.stderr
+        assert path.read_bytes() == original
+
+
+def test_empty_discovery_and_missing_history(tmp_path, monkeypatch):
     transport, _ = mock_github(denied="/pulls")
     client = httpx.Client
     monkeypatch.setattr(
@@ -513,17 +548,33 @@ def test_empty_discovery_and_old_offline_database(tmp_path, monkeypatch):
     store = storage.SQLiteStore(tmp_path / "history.sqlite")
     runner = CliRunner()
     args = ["compare", "--repo", REPO.slug, "--db", str(store.path), "--discover"]
-    denied = runner.invoke(app, [*args, "--anonymous"])
+    denied = runner.invoke(app, [*args, "--anonymous", "--save-history"])
     assert denied.exit_code == 0
     assert "Fewer than two PRs" in denied.stdout and "PR discovery" in denied.stdout
+    assert not store.path.exists()
     missing = runner.invoke(app, [*args, "--offline"])
     assert missing.exit_code == 1 and "No saved history" in missing.stderr
-    migrations = storage._MIGRATIONS
-    monkeypatch.setattr(storage, "_MIGRATIONS", migrations[:2])
-    store.save(REPO, [])
-    monkeypatch.setattr(storage, "_MIGRATIONS", migrations)
-    old = runner.invoke(app, [*args, "--offline"])
-    assert old.exit_code == 1 and "history init" in old.stderr
+    store.initialize()
+    empty = runner.invoke(app, [*args, "--offline"])
+    assert empty.exit_code == 1 and "No saved history" in empty.stderr
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("with_repo", [False, True])
+def test_offline_requires_migration_before_repo_lookup(
+    tmp_path, monkeypatch, version, with_repo
+):
+    store = storage.SQLiteStore(tmp_path / "history.sqlite")
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "_MIGRATIONS", storage._MIGRATIONS[:version])
+        store.initialize()
+        if with_repo:
+            store.save(REPO, [])
+    args = ["compare", "--repo", REPO.slug, "--db", str(store.path), "--discover"]
+    result = CliRunner().invoke(app, [*args, "--offline"])
+    assert result.exit_code == 1
+    assert "Run history init to migrate the database for compare." in result.stderr
+    assert store.status() == version
 
 
 @pytest.mark.parametrize("option", ["request", "deadline", "logs", "observations"])
