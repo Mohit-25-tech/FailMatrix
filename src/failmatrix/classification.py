@@ -716,6 +716,22 @@ def classify_log(
         elif line[:6].lower() == "error:" and _NOISE.match(_ERROR_PREFIX.sub("", line)):
             continue
 
+        doctest = re.match(r"(?:\d+\s+)?FAILED \[doctest\]\s+(\S+)$", line)
+        if doctest:
+            special_category = "test"
+            special_test = doctest[1]
+            special_message = line
+            for later in lines[index + 1 : index + 4]:
+                unexpected = re.match(
+                    r"UNEXPECTED EXCEPTION:\s+(.+)$", later.strip()
+                )
+                if unexpected:
+                    special_message = unexpected[1]
+                    break
+            if special_test not in test_ids:
+                test_ids.append(special_test)
+            if special_test not in step_ids:
+                step_ids.append(special_test)
         if _RUST_ERROR.match(line):
             special_category = "build"
             special_message = line
