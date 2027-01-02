@@ -1360,3 +1360,37 @@ def test_cargo_new_stdout_heading_clears_previous_doctest_context(heading):
 def test_cargo_doctest_long_malformed_label_does_not_backtrack():
     log = "---- " + "src/lib.rs - " * 10000 + "impl Trait (line x) stdout ----"
     assert classify_log(log, "downloaded").category is None
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_distinct_infrastructure_errors_without_source_locations(reverse):
+    errors = [
+        "Error: HTTP 403 Forbidden reading artifact",
+        "Error: Step timed out after 10 minutes",
+    ]
+    if reverse:
+        errors.reverse()
+    log = "\n".join(
+        [*errors, errors[1], "##[error]Process completed with exit code 1."]
+    )
+    primary = classify_log(log, "downloaded")
+    result = classify_log(log, "downloaded", include_additional=True)
+    assert primary.additional_diagnoses == ()
+    assert result.fingerprint == primary.fingerprint
+    assert result.category == ("timeout" if reverse else "permission")
+    (other,) = result.additional_diagnoses
+    assert other.category == ("permission" if reverse else "timeout")
+    assert other.message == errors[1]
+
+
+def test_additional_diagnoses_ignore_echoed_and_unmarked_timeouts():
+    log = (
+        "Error: HTTP 403 Forbidden reading artifact\n"
+        'echo "Error: Step timed out after 10 minutes"\n'
+        'Error: echo "Step timed out after 10 minutes"\n'
+        "Step timed out after 10 minutes\n"
+        "Error: command failed with exit code 1\n"
+    )
+    result = classify_log(log, "downloaded", include_additional=True)
+    assert result.category == "permission"
+    assert result.additional_diagnoses == ()
