@@ -427,6 +427,12 @@ def classify_log(
             or _LOCATION.match(candidate.message)
             or has_structured_location(candidate.message)
             or (candidate.exception and failure_frame(candidate.trace))
+            # Runner errors can identify infrastructure failures without a source frame.
+            or (
+                candidate.category in {"permission", "timeout"}
+                and _ERROR_PREFIX.match(candidate.message)
+                and not re.match(r"error:\s*echo\b", candidate.message, re.I)
+            )
         ):
             return
         if len(candidate.message) > 2048 or (test and len(test) > 512):
