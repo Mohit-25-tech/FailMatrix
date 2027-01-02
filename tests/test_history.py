@@ -101,6 +101,33 @@ def select(db_path, sql):
         return db.execute(sql).fetchall()
 
 
+def test_history_limit_returns_top_rows_and_rejects_invalid(tmp_path):
+    path = tmp_path / "history.sqlite"
+    store = SQLiteStore(path)
+    store.save(REPO, records())
+    assert len(store.query()) == 2
+    limited = store.query(limit=1)
+    assert limited == store.query()[:1]
+    assert limited[0]["occurrence_count"] == 1
+    runner = CliRunner()
+    as_json = runner.invoke(
+        cli.app,
+        ["history", "--db", str(path), "--limit", "1", "--format", "json"],
+    )
+    assert as_json.exit_code == 0, as_json.output
+    assert len(json.loads(as_json.stdout)["failures"]) == 1
+    terminal = runner.invoke(
+        cli.app, ["history", "--db", str(path), "--limit", "1"]
+    )
+    assert terminal.exit_code == 0, terminal.output
+    assert len(terminal.stdout.strip().splitlines()) == 1
+    for invalid in ("0", "-1"):
+        rejected = runner.invoke(
+            cli.app, ["history", "--db", str(path), "--limit", invalid]
+        )
+        assert rejected.exit_code == 2
+
+
 def test_replay_filters_reruns_and_repository_isolation(tmp_path):
     path = tmp_path / "history.sqlite"
     store = SQLiteStore(path)

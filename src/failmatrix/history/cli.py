@@ -71,15 +71,23 @@ def history(
     format: Annotated[
         str, typer.Option(help="Output format: terminal or json.")
     ] = "terminal",
+    limit: Annotated[
+        int | None,
+        typer.Option(help="Maximum aggregated rows to return (positive)."),
+    ] = None,
 ) -> None:
     store = SQLiteStore(db)
     ctx.obj = store
     if ctx.invoked_subcommand:
-        if any(value is not None for value in (repo, category, since, until)):
+        if any(value is not None for value in (repo, category, since, until, limit)):
             raise typer.BadParameter("History filters apply only to the history query.")
         if format != "terminal":
             raise typer.BadParameter("--format applies only to the history query.")
         return
+    if limit is not None and limit < 1:
+        raise typer.BadParameter(
+            "Use a positive integer.", param_hint="--limit"
+        )
     if format not in {"terminal", "json"}:
         raise typer.BadParameter("Use terminal or json.", param_hint="--format")
     start = _date(since, "--since") if since is not None else None
@@ -88,7 +96,7 @@ def history(
         raise typer.BadParameter("--until must follow --since.")
     try:
         _require_initialized(store)
-        rows = store.query(repo=repo, category=category, since=start, until=end)
+        rows = store.query(repo=repo, category=category, since=start, until=end, limit=limit)
     except HistoryError as error:
         report_error(error)
         return
