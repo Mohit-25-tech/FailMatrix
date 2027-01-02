@@ -127,6 +127,14 @@ def test_import_binds_saved_job_and_retains_exact_outcomes(tmp_path):
             suite(case().replace("<testcase ", '<testcase status="unknown" ')),
             "ambiguous testcase outcome",
         ),
+        (
+            suite(case().replace("<testcase ", '<testcase outcome="failed" ')),
+            "ambiguous testcase outcome",
+        ),
+        (
+            suite(case().replace("<testcase ", '<testcase outcome="passed" ')),
+            "ambiguous testcase outcome",
+        ),
         (suite("<testcase/>"), "exactly one failmatrix_nodeid"),
         (
             suite(
@@ -143,6 +151,37 @@ def test_import_binds_saved_job_and_retains_exact_outcomes(tmp_path):
 def test_unsafe_or_ambiguous_junit_is_rejected(raw, message):
     with pytest.raises(HistoryError, match=message):
         parse_junit(raw, max_results=5000)
+
+
+@pytest.mark.parametrize("outcome", ["failed", "passed", "unknown"])
+def test_outcome_attribute_is_rejected_before_history_write(tmp_path, outcome):
+    store = SQLiteStore(tmp_path / "history.db")
+    record = attempt(1, "failure")
+    store.save(REPO, [record])
+    header, report = tmp_path / "header.json", tmp_path / "results.xml"
+    metadata = payload(record, "passed")
+    del metadata["results"]
+    header.write_text(json.dumps(metadata), encoding="utf-8")
+    report.write_bytes(
+        suite(case().replace("<testcase ", f'<testcase outcome="{outcome}" '))
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "history",
+            "--db",
+            str(store.path),
+            "import-test-results",
+            str(header),
+            "--junit",
+            str(report),
+            "--trust-source",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "ambiguous testcase outcome" in result.output
+    with closing(sqlite3.connect(store.path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM test_outcomes").fetchone() == (0,)
 
 
 def test_import_limits_and_sensitive_id(tmp_path, monkeypatch):

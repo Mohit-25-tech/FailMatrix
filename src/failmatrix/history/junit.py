@@ -69,7 +69,7 @@ def parse_junit(raw: bytes, *, max_results: int) -> list[dict[str, str]]:
         if (
             len(markers) > 1
             or any(child.tag not in _CASE_CHILDREN for child in case)
-            or {"status", "result"}.intersection(case.attrib)
+            or {"status", "result", "outcome"}.intersection(case.attrib)
             or any(
                 text and text.strip() for text in [case.text, *(c.tail for c in case)]
             )
